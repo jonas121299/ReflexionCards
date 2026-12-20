@@ -7,8 +7,8 @@
   const MAX_SYNC_URL_LENGTH = 8000;
 
   const THEME_COLORS = {
-    light: "#f8f7f4",
-    dark: "#151514"
+    light: "#f5f3ee",
+    dark: "#191816"
   };
 
   const CATEGORY_LABELS = {
