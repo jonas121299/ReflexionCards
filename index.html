@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#f8f7f4" id="theme-color-meta">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Impulskarten">
+  <title>Impulskarten</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <nav class="filter-group" aria-label="Kategorie wählen">
+        <button type="button" class="filter-btn is-active" data-filter="all" aria-pressed="true">Alle</button>
+        <button type="button" class="filter-btn" data-filter="challenge" aria-pressed="false">Alltags-Challenge</button>
+        <button type="button" class="filter-btn" data-filter="reflection" aria-pressed="false">Abend-Reflexion</button>
+      </nav>
+
+      <div class="topbar-actions">
+        <button type="button" id="open-manager-btn" class="text-btn">Verwalten</button>
+        <button type="button" id="theme-toggle-btn" class="text-btn" aria-label="Farbschema umschalten">Dunkel</button>
+      </div>
+    </header>
+
+    <main class="stage">
+      <section class="card-shell" aria-live="polite">
+        <article id="card-display" class="card">
+          <p id="card-category" class="card-category"></p>
+          <h1 id="card-text" class="card-text"></h1>
+        </article>
+
+        <div id="interaction-area" class="interaction-area">
+          <div class="status-group" role="group" aria-label="Bewertung">
+            <button type="button" class="status-btn" data-status="leicht" aria-pressed="false">Leicht</button>
+            <button type="button" class="status-btn" data-status="ungewohnt" aria-pressed="false">Ungewohnt</button>
+            <button type="button" class="status-btn" data-status="spaeter" aria-pressed="false">Später</button>
+          </div>
+
+          <div class="note-box">
+            <label for="card-note" class="visually-hidden">Kurze Notiz zur aktuellen Karte</label>
+            <textarea
+              id="card-note"
+              class="note-input"
+              rows="2"
+              maxlength="400"
+              placeholder="Kurze Notiz (optional)"
+            ></textarea>
+            <span id="note-feedback" class="note-feedback" aria-live="polite"></span>
+          </div>
+
+          <div class="primary-action">
+            <button type="button" id="next-card-btn" class="primary-btn">Nächster Impuls</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Kartenverwaltung Modal / Panel -->
+  <div id="manager-backdrop" class="backdrop" hidden></div>
+  <aside
+    id="manager-panel"
+    class="panel"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="manager-title"
+    hidden
+  >
+    <div class="panel-header">
+      <h2 id="manager-title" class="panel-title">Kartenverwaltung</h2>
+      <button type="button" id="close-manager-btn" class="text-btn">Schließen</button>
+    </div>
+
+    <div class="panel-body">
+      <section class="panel-section" aria-labelledby="add-card-heading">
+        <h3 id="add-card-heading" class="section-heading">Neue Karte</h3>
+        <form id="add-card-form" class="add-form">
+          <label for="new-card-text" class="visually-hidden">Kartentext</label>
+          <textarea
+            id="new-card-text"
+            class="form-textarea"
+            rows="3"
+            maxlength="320"
+            placeholder="Frage oder Alltags-Impuls formulieren"
+            required
+          ></textarea>
+          <div class="add-form-row">
+            <label for="new-card-category" class="visually-hidden">Kategorie</label>
+            <select id="new-card-category" class="form-select">
+              <option value="challenge">Alltags-Challenge</option>
+              <option value="reflection">Abend-Reflexion</option>
+            </select>
+            <button type="submit" class="secondary-btn">Hinzufügen</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel-section" aria-labelledby="backup-heading">
+        <h3 id="backup-heading" class="section-heading">Teilen &amp; sichern</h3>
+        <div class="backup-actions">
+          <button type="button" id="share-sync-btn" class="secondary-btn secondary-btn-emphasis">Stand teilen</button>
+          <button type="button" id="export-btn" class="secondary-btn">JSON exportieren</button>
+          <button type="button" id="import-btn" class="secondary-btn">JSON importieren</button>
+          <input type="file" id="import-file-input" accept=".json,application/json" hidden>
+        </div>
+        <p id="backup-feedback" class="feedback-text" aria-live="polite"></p>
+      </section>
+
+      <section class="panel-section" aria-labelledby="cards-list-heading">
+        <div class="list-header">
+          <h3 id="cards-list-heading" class="section-heading">Alle Karten (<span id="cards-count">0</span>)</h3>
+          <select id="manager-filter" class="form-select form-select-compact" aria-label="Kartenliste filtern">
+            <option value="all">Alle</option>
+            <option value="challenge">Alltags-Challenge</option>
+            <option value="reflection">Abend-Reflexion</option>
+          </select>
+        </div>
+        <ul id="cards-list" class="cards-list"></ul>
+      </section>
+    </div>
+  </aside>
+
+  <!-- Sync-Link Bestätigungs-Dialog -->
+  <div id="sync-backdrop" class="backdrop backdrop-high" hidden></div>
+  <div
+    id="sync-dialog"
+    class="dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="sync-dialog-title"
+    hidden
+  >
+    <h2 id="sync-dialog-title" class="dialog-title">Stand aus Link übernehmen</h2>
+    <p id="sync-dialog-summary" class="dialog-text"></p>
+    <div class="dialog-actions">
+      <button type="button" id="cancel-sync-btn" class="secondary-btn">Abbrechen</button>
+      <button type="button" id="confirm-sync-btn" class="primary-btn">Zusammenführen</button>
+    </div>
+  </div>
+
+  <script src="cards.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
