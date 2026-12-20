@@ -16,13 +16,14 @@
 <body>
   <div class="app">
     <header class="topbar">
-      <nav class="filter-group" aria-label="Kategorie wählen">
-        <button type="button" class="filter-btn is-active" data-filter="all" aria-pressed="true">Alle</button>
-        <button type="button" class="filter-btn" data-filter="challenge" aria-pressed="false">Alltags-Challenge</button>
-        <button type="button" class="filter-btn" data-filter="reflection" aria-pressed="false">Abend-Reflexion</button>
+      <nav class="filter-group" aria-label="Modus wählen">
+        <button type="button" class="filter-btn is-active" data-filter="rhythm" aria-pressed="true">Tages-Rhythmus</button>
+        <button type="button" class="filter-btn" data-filter="challenge" aria-pressed="false">Challenges</button>
+        <button type="button" class="filter-btn" data-filter="reflection" aria-pressed="false">Reflexion</button>
       </nav>
 
       <div class="topbar-actions">
+        <button type="button" id="open-progress-btn" class="text-btn">Fortschritt</button>
         <button type="button" id="open-manager-btn" class="text-btn">Verwalten</button>
         <button type="button" id="theme-toggle-btn" class="text-btn" aria-label="Farbschema umschalten">Dunkel</button>
       </div>
@@ -30,37 +31,143 @@
 
     <main class="stage">
       <section class="card-shell" aria-live="polite">
-        <article id="card-display" class="card">
-          <p id="card-category" class="card-category"></p>
-          <h1 id="card-text" class="card-text"></h1>
-        </article>
+        <div id="rhythm-status" class="rhythm-status"></div>
+
+        <div class="card-stack-wrap">
+          <div id="swipe-badge-left" class="swipe-badge swipe-badge-left" aria-hidden="true">Später nochmal</div>
+          <div id="swipe-badge-right" class="swipe-badge swipe-badge-right" aria-hidden="true">Erledigt</div>
+
+          <article id="card-display" class="card">
+            <div class="card-header-row">
+              <p id="card-category" class="card-category"></p>
+              <span id="card-step-hint" class="card-step-hint"></span>
+            </div>
+            <h1 id="card-text" class="card-text"></h1>
+            <p id="card-science-hint" class="card-science-hint"></p>
+          </article>
+        </div>
 
         <div id="interaction-area" class="interaction-area">
-          <div class="status-group" role="group" aria-label="Bewertung">
-            <button type="button" class="status-btn" data-status="leicht" aria-pressed="false">Leicht</button>
-            <button type="button" class="status-btn" data-status="ungewohnt" aria-pressed="false">Ungewohnt</button>
-            <button type="button" class="status-btn" data-status="spaeter" aria-pressed="false">Später</button>
+          <!-- Schwierigkeitsgrad (nur für Challenges, vor dem Swipen) -->
+          <div id="difficulty-section" class="difficulty-section">
+            <span class="control-label">Wie fordernd wirkt diese Challenge heute?</span>
+            <div class="difficulty-group" role="group" aria-label="Schwierigkeitsgrad wählen">
+              <button type="button" class="difficulty-btn" data-difficulty="leicht" aria-pressed="false">Leicht</button>
+              <button type="button" class="difficulty-btn" data-difficulty="mittel" aria-pressed="false">Mittel</button>
+              <button type="button" class="difficulty-btn" data-difficulty="fordernd" aria-pressed="false">Fordernd</button>
+            </div>
           </div>
 
-          <div class="note-box">
-            <label for="card-note" class="visually-hidden">Kurze Notiz zur aktuellen Karte</label>
-            <textarea
-              id="card-note"
-              class="note-input"
-              rows="2"
-              maxlength="400"
-              placeholder="Kurze Notiz (optional)"
-            ></textarea>
-            <span id="note-feedback" class="note-feedback" aria-live="polite"></span>
+          <!-- Optionales Notizfeld auf Anfrage -->
+          <div class="note-section">
+            <button type="button" id="toggle-note-btn" class="note-toggle-btn" aria-expanded="false">
+              Notiz hinzufügen
+            </button>
+            <div id="note-box" class="note-box" hidden>
+              <label for="card-note" class="visually-hidden">Notiz zur aktuellen Karte</label>
+              <textarea
+                id="card-note"
+                class="note-input"
+                rows="3"
+                maxlength="500"
+                placeholder="Wann heute umsetzen oder was ist dir aufgefallen?"
+              ></textarea>
+              <span id="note-feedback" class="note-feedback" aria-live="polite"></span>
+            </div>
           </div>
 
-          <div class="primary-action">
-            <button type="button" id="next-card-btn" class="primary-btn">Nächster Impuls</button>
+          <!-- Aktionen (ergänzen das Swipen auf Desktop & mobil) -->
+          <div id="challenge-actions" class="swipe-actions">
+            <button type="button" id="skip-challenge-btn" class="action-btn action-btn-secondary">
+              Nicht gemacht
+            </button>
+            <button type="button" id="complete-challenge-btn" class="primary-btn">
+              Gemacht
+            </button>
           </div>
+
+          <div id="reflection-actions" class="swipe-actions" hidden>
+            <button type="button" id="next-reflection-btn" class="action-btn action-btn-secondary">
+              Andere Frage
+            </button>
+            <button type="button" id="complete-reflection-btn" class="primary-btn">
+              Reflektiert
+            </button>
+          </div>
+
+          <p id="swipe-hint" class="swipe-hint">
+            Tipp: Karte nach rechts wischen für erledigt, nach links für später.
+          </p>
+        </div>
+
+        <!-- Abschluss-Aktion wenn alle Challenges gemeistert sind -->
+        <div id="deck-complete-area" class="deck-complete-area" hidden>
+          <button type="button" id="restart-challenges-btn" class="primary-btn">
+            Neue Challenge-Runde starten
+          </button>
         </div>
       </section>
     </main>
   </div>
+
+  <!-- Fortschritt / Absolviert-Übersicht Panel -->
+  <div id="progress-backdrop" class="backdrop" hidden></div>
+  <aside
+    id="progress-panel"
+    class="panel"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="progress-title"
+    hidden
+  >
+    <div class="panel-header">
+      <h2 id="progress-title" class="panel-title">Dein Fortschritt</h2>
+      <button type="button" id="close-progress-btn" class="text-btn">Schließen</button>
+    </div>
+
+    <div class="panel-body">
+      <section class="panel-section" aria-labelledby="progress-summary-heading">
+        <h3 id="progress-summary-heading" class="section-heading">Challenge-Fortschritt</h3>
+        <div class="progress-card">
+          <div class="progress-numbers">
+            <span id="progress-fraction" class="progress-fraction">0 / 0</span>
+            <span id="progress-percent" class="progress-percent">0 %</span>
+          </div>
+          <div class="progress-track" aria-hidden="true">
+            <div id="progress-bar-fill" class="progress-fill" style="width: 0%"></div>
+          </div>
+          <p id="progress-caption" class="progress-caption"></p>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-box">
+            <span id="stat-challenges-done" class="stat-value">0</span>
+            <span class="stat-label">Challenges gemeistert</span>
+          </div>
+          <div class="stat-box">
+            <span id="stat-hard-done" class="stat-value">0</span>
+            <span class="stat-label">davon fordernd</span>
+          </div>
+          <div class="stat-box">
+            <span id="stat-reflections-done" class="stat-value">0</span>
+            <span class="stat-label">Reflexionen</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel-section" aria-labelledby="history-heading">
+        <div class="list-header">
+          <h3 id="history-heading" class="section-heading">Absolvierte Karten (<span id="history-count">0</span>)</h3>
+          <select id="history-filter" class="form-select form-select-compact" aria-label="Verlauf filtern">
+            <option value="all">Alle</option>
+            <option value="challenge">Challenges</option>
+            <option value="reflection">Reflexionen</option>
+          </select>
+        </div>
+        <ul id="history-list" class="cards-list"></ul>
+      </section>
+    </div>
+  </aside>
 
   <!-- Kartenverwaltung Modal / Panel -->
   <div id="manager-backdrop" class="backdrop" hidden></div>

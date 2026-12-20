@@ -5,6 +5,7 @@
   const THEME_KEY = "impulskarten_theme";
   const SYNC_HASH_PREFIX = "#sync=";
   const MAX_SYNC_URL_LENGTH = 8000;
+  const SWIPE_THRESHOLD = 90;
 
   const THEME_COLORS = {
     light: "#f5f3ee",
@@ -16,35 +17,69 @@
     reflection: "Abend-Reflexion"
   };
 
-  const STATUS_LABELS = {
+  const DIFFICULTY_LABELS = {
     leicht: "Leicht",
-    ungewohnt: "Ungewohnt",
-    spaeter: "Später"
+    mittel: "Mittel",
+    fordernd: "Fordernd"
   };
 
   let state = loadState();
-  let activeFilter = "all";
-  let currentCardId = null;
+  let activeMode = "rhythm"; // "rhythm" | "challenge" | "reflection"
   let noteFeedbackTimer = null;
   let pendingSyncState = null;
+  let isAnimatingSwipe = false;
 
   // DOM elements
   const themeColorMeta = document.getElementById("theme-color-meta");
   const filterButtons = document.querySelectorAll(".filter-btn");
   const themeToggleBtn = document.getElementById("theme-toggle-btn");
+  const openProgressBtn = document.getElementById("open-progress-btn");
+  const closeProgressBtn = document.getElementById("close-progress-btn");
+  const progressBackdrop = document.getElementById("progress-backdrop");
+  const progressPanel = document.getElementById("progress-panel");
+
   const openManagerBtn = document.getElementById("open-manager-btn");
   const closeManagerBtn = document.getElementById("close-manager-btn");
   const managerBackdrop = document.getElementById("manager-backdrop");
   const managerPanel = document.getElementById("manager-panel");
 
+  const rhythmStatusEl = document.getElementById("rhythm-status");
+  const swipeBadgeLeft = document.getElementById("swipe-badge-left");
+  const swipeBadgeRight = document.getElementById("swipe-badge-right");
   const cardDisplay = document.getElementById("card-display");
   const cardCategoryEl = document.getElementById("card-category");
+  const cardStepHintEl = document.getElementById("card-step-hint");
   const cardTextEl = document.getElementById("card-text");
+  const cardScienceHintEl = document.getElementById("card-science-hint");
+
   const interactionArea = document.getElementById("interaction-area");
-  const statusButtons = document.querySelectorAll(".status-btn");
+  const difficultySection = document.getElementById("difficulty-section");
+  const difficultyButtons = document.querySelectorAll(".difficulty-btn");
+  const toggleNoteBtn = document.getElementById("toggle-note-btn");
+  const noteBox = document.getElementById("note-box");
   const cardNoteInput = document.getElementById("card-note");
   const noteFeedbackEl = document.getElementById("note-feedback");
-  const nextCardBtn = document.getElementById("next-card-btn");
+
+  const challengeActions = document.getElementById("challenge-actions");
+  const skipChallengeBtn = document.getElementById("skip-challenge-btn");
+  const completeChallengeBtn = document.getElementById("complete-challenge-btn");
+  const reflectionActions = document.getElementById("reflection-actions");
+  const nextReflectionBtn = document.getElementById("next-reflection-btn");
+  const completeReflectionBtn = document.getElementById("complete-reflection-btn");
+  const swipeHintEl = document.getElementById("swipe-hint");
+  const deckCompleteArea = document.getElementById("deck-complete-area");
+  const restartChallengesBtn = document.getElementById("restart-challenges-btn");
+
+  const progressFractionEl = document.getElementById("progress-fraction");
+  const progressPercentEl = document.getElementById("progress-percent");
+  const progressBarFillEl = document.getElementById("progress-bar-fill");
+  const progressCaptionEl = document.getElementById("progress-caption");
+  const statChallengesDoneEl = document.getElementById("stat-challenges-done");
+  const statHardDoneEl = document.getElementById("stat-hard-done");
+  const statReflectionsDoneEl = document.getElementById("stat-reflections-done");
+  const historyCountEl = document.getElementById("history-count");
+  const historyFilterSelect = document.getElementById("history-filter");
+  const historyListEl = document.getElementById("history-list");
 
   const addCardForm = document.getElementById("add-card-form");
   const newCardTextInput = document.getElementById("new-card-text");
@@ -72,6 +107,33 @@
     return Number.isNaN(ms) ? 0 : ms;
   }
 
+  function shuffleArray(list) {
+    const arr = list.slice();
+    for (let i = arr.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = arr[i];
+      arr[i] = arr[j];
+      arr[j] = tmp;
+    }
+    return arr;
+  }
+
+  function formatDate(iso) {
+    const ms = toTimestamp(iso);
+    if (!ms) {
+      return "";
+    }
+    try {
+      return new Intl.DateTimeFormat("de-DE", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric"
+      }).format(new Date(ms));
+    } catch (err) {
+      return iso.slice(0, 10);
+    }
+  }
+
   function createDefaultState() {
     const baseCards = Array.isArray(DEFAULT_CARDS)
       ? DEFAULT_CARDS.map(function (card) {
@@ -84,10 +146,33 @@
         })
       : [];
 
+    const challengeIds = shuffleArray(
+      baseCards
+        .filter(function (c) {
+          return c.category === "challenge";
+        })
+        .map(function (c) {
+          return c.id;
+        })
+    );
+
+    const reflections = baseCards.filter(function (c) {
+      return c.category === "reflection";
+    });
+    const firstReflectionId =
+      reflections.length > 0
+        ? reflections[Math.floor(Math.random() * reflections.length)].id
+        : null;
+
     return {
-      version: 2,
+      version: 3,
       cards: baseCards,
-      entries: {},
+      challengeQueue: challengeIds,
+      completedChallenges: {},
+      rhythmStep: "challenge",
+      currentReflectionId: firstReflectionId,
+      drafts: {},
+      history: [],
       deleted: {}
     };
   }
@@ -140,25 +225,112 @@
       });
     }
 
-    const entries = {};
-    if (raw.entries && typeof raw.entries === "object") {
+    const challengeSet = new Set(
+      cards
+        .filter(function (c) {
+          return c.category === "challenge";
+        })
+        .map(function (c) {
+          return c.id;
+        })
+    );
+
+    const reflectionList = cards.filter(function (c) {
+      return c.category === "reflection";
+    });
+    const reflectionSet = new Set(
+      reflectionList.map(function (c) {
+        return c.id;
+      })
+    );
+
+    const completedChallenges = {};
+    if (raw.completedChallenges && typeof raw.completedChallenges === "object") {
+      Object.keys(raw.completedChallenges).forEach(function (cardId) {
+        if (!challengeSet.has(cardId)) {
+          return;
+        }
+        const item = raw.completedChallenges[cardId];
+        if (!item || typeof item !== "object") {
+          return;
+        }
+        completedChallenges[cardId] = {
+          difficulty:
+            item.difficulty &&
+            Object.prototype.hasOwnProperty.call(DIFFICULTY_LABELS, item.difficulty)
+              ? item.difficulty
+              : null,
+          note: typeof item.note === "string" ? item.note : "",
+          completedAt:
+            typeof item.completedAt === "string"
+              ? item.completedAt
+              : new Date().toISOString()
+        };
+      });
+    }
+
+    // Build / validate challengeQueue
+    const queue = [];
+    const inQueue = new Set();
+    if (Array.isArray(raw.challengeQueue)) {
+      raw.challengeQueue.forEach(function (cardId) {
+        if (
+          challengeSet.has(cardId) &&
+          !completedChallenges[cardId] &&
+          !inQueue.has(cardId)
+        ) {
+          queue.push(cardId);
+          inQueue.add(cardId);
+        }
+      });
+    }
+    // Add any uncompleted challenge not yet in queue
+    const missingChallenges = [];
+    challengeSet.forEach(function (cardId) {
+      if (!completedChallenges[cardId] && !inQueue.has(cardId)) {
+        missingChallenges.push(cardId);
+      }
+    });
+    shuffleArray(missingChallenges).forEach(function (cardId) {
+      queue.push(cardId);
+    });
+
+    // Drafts (also migrate v1/v2 notes from raw.entries gracefully)
+    const drafts = {};
+    if (raw.drafts && typeof raw.drafts === "object") {
+      Object.keys(raw.drafts).forEach(function (cardId) {
+        if (!seenIds.has(cardId)) {
+          return;
+        }
+        const d = raw.drafts[cardId];
+        if (!d || typeof d !== "object") {
+          return;
+        }
+        const diff =
+          d.difficulty &&
+          Object.prototype.hasOwnProperty.call(DIFFICULTY_LABELS, d.difficulty)
+            ? d.difficulty
+            : null;
+        const note = typeof d.note === "string" ? d.note : "";
+        if (diff || note.trim()) {
+          drafts[cardId] = {
+            difficulty: diff,
+            note: note,
+            updatedAt:
+              typeof d.updatedAt === "string" ? d.updatedAt : new Date().toISOString()
+          };
+        }
+      });
+    } else if (raw.entries && typeof raw.entries === "object") {
       Object.keys(raw.entries).forEach(function (cardId) {
         if (!seenIds.has(cardId)) {
           return;
         }
         const entry = raw.entries[cardId];
-        if (!entry || typeof entry !== "object") {
-          return;
-        }
-        const validStatus =
-          entry.status && Object.prototype.hasOwnProperty.call(STATUS_LABELS, entry.status)
-            ? entry.status
-            : null;
-        const note = typeof entry.note === "string" ? entry.note : "";
-        if (validStatus || note.trim()) {
-          entries[cardId] = {
-            status: validStatus,
-            note: note,
+        if (entry && typeof entry.note === "string" && entry.note.trim()) {
+          drafts[cardId] = {
+            difficulty: null,
+            note: entry.note,
             updatedAt:
               typeof entry.updatedAt === "string"
                 ? entry.updatedAt
@@ -167,6 +339,44 @@
         }
       });
     }
+
+    // History
+    const history = [];
+    const seenHistory = new Set();
+    if (Array.isArray(raw.history)) {
+      raw.history.forEach(function (item, idx) {
+        if (!item || typeof item !== "object" || typeof item.text !== "string") {
+          return;
+        }
+        const id =
+          typeof item.id === "string" && item.id.trim()
+            ? item.id.trim()
+            : "hist-" + idx + "-" + Date.now();
+        if (seenHistory.has(id)) {
+          return;
+        }
+        seenHistory.add(id);
+        history.push({
+          id: id,
+          cardId: typeof item.cardId === "string" ? item.cardId : "",
+          category: item.category === "reflection" ? "reflection" : "challenge",
+          text: item.text.trim(),
+          difficulty:
+            item.difficulty &&
+            Object.prototype.hasOwnProperty.call(DIFFICULTY_LABELS, item.difficulty)
+              ? item.difficulty
+              : null,
+          note: typeof item.note === "string" ? item.note : "",
+          completedAt:
+            typeof item.completedAt === "string"
+              ? item.completedAt
+              : new Date().toISOString()
+        });
+      });
+    }
+    history.sort(function (a, b) {
+      return toTimestamp(b.completedAt) - toTimestamp(a.completedAt);
+    });
 
     const deleted = {};
     if (raw.deleted && typeof raw.deleted === "object") {
@@ -177,10 +387,27 @@
       });
     }
 
+    let currentReflectionId =
+      typeof raw.currentReflectionId === "string" &&
+      reflectionSet.has(raw.currentReflectionId)
+        ? raw.currentReflectionId
+        : null;
+    if (!currentReflectionId && reflectionList.length > 0) {
+      currentReflectionId =
+        reflectionList[Math.floor(Math.random() * reflectionList.length)].id;
+    }
+
+    const rhythmStep = raw.rhythmStep === "reflection" ? "reflection" : "challenge";
+
     return {
-      version: 2,
+      version: 3,
       cards: cards,
-      entries: entries,
+      challengeQueue: queue,
+      completedChallenges: completedChallenges,
+      rhythmStep: rhythmStep,
+      currentReflectionId: currentReflectionId,
+      drafts: drafts,
+      history: history,
       deleted: deleted
     };
   }
@@ -197,7 +424,6 @@
 
     const cardMap = new Map();
     const order = [];
-
     function upsertCard(card) {
       const existing = cardMap.get(card.id);
       if (!existing) {
@@ -207,7 +433,6 @@
         cardMap.set(card.id, card);
       }
     }
-
     localState.cards.forEach(upsertCard);
     incomingState.cards.forEach(upsertCard);
 
@@ -216,7 +441,6 @@
         return c.id;
       })
     );
-
     const mergedCards = [];
     let addedCards = 0;
     let removedCards = 0;
@@ -242,35 +466,67 @@
       })
     );
 
-    const mergedEntries = {};
+    const mergedCompleted = Object.assign({}, localState.completedChallenges || {});
     let updatedEntries = 0;
-
-    survivingIds.forEach(function (cardId) {
-      const localEntry = localState.entries[cardId];
-      const incomingEntry = incomingState.entries[cardId];
-
-      if (localEntry && incomingEntry) {
-        if (toTimestamp(incomingEntry.updatedAt) > toTimestamp(localEntry.updatedAt)) {
-          mergedEntries[cardId] = incomingEntry;
-          updatedEntries += 1;
-        } else {
-          mergedEntries[cardId] = localEntry;
-        }
-      } else if (incomingEntry) {
-        mergedEntries[cardId] = incomingEntry;
+    Object.keys(incomingState.completedChallenges || {}).forEach(function (cardId) {
+      if (!survivingIds.has(cardId)) {
+        return;
+      }
+      const inc = incomingState.completedChallenges[cardId];
+      const loc = mergedCompleted[cardId];
+      if (!loc || toTimestamp(inc.completedAt) > toTimestamp(loc.completedAt)) {
+        mergedCompleted[cardId] = inc;
         updatedEntries += 1;
-      } else if (localEntry) {
-        mergedEntries[cardId] = localEntry;
       }
     });
 
+    const mergedDrafts = {};
+    survivingIds.forEach(function (cardId) {
+      const loc = localState.drafts[cardId];
+      const inc = incomingState.drafts[cardId];
+      if (loc && inc) {
+        if (toTimestamp(inc.updatedAt) > toTimestamp(loc.updatedAt)) {
+          mergedDrafts[cardId] = inc;
+          updatedEntries += 1;
+        } else {
+          mergedDrafts[cardId] = loc;
+        }
+      } else if (inc) {
+        mergedDrafts[cardId] = inc;
+        updatedEntries += 1;
+      } else if (loc) {
+        mergedDrafts[cardId] = loc;
+      }
+    });
+
+    const historyMap = new Map();
+    (localState.history || []).forEach(function (h) {
+      historyMap.set(h.id, h);
+    });
+    (incomingState.history || []).forEach(function (h) {
+      if (!historyMap.has(h.id)) {
+        historyMap.set(h.id, h);
+        updatedEntries += 1;
+      }
+    });
+    const mergedHistory = Array.from(historyMap.values()).sort(function (a, b) {
+      return toTimestamp(b.completedAt) - toTimestamp(a.completedAt);
+    });
+
+    const mergedRaw = {
+      version: 3,
+      cards: mergedCards,
+      challengeQueue: localState.challengeQueue,
+      completedChallenges: mergedCompleted,
+      rhythmStep: localState.rhythmStep,
+      currentReflectionId: localState.currentReflectionId,
+      drafts: mergedDrafts,
+      history: mergedHistory,
+      deleted: mergedDeleted
+    };
+
     return {
-      state: {
-        version: 2,
-        cards: mergedCards,
-        entries: mergedEntries,
-        deleted: mergedDeleted
-      },
+      state: normalizeState(mergedRaw),
       stats: {
         addedCards: addedCards,
         removedCards: removedCards,
@@ -283,114 +539,551 @@
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (err) {
-      // Ignore storage quota errors silently in local mode
+      // Ignore storage quota errors silently
     }
   }
 
-  function getFilteredCards(filter) {
-    if (filter === "all") {
-      return state.cards;
-    }
-    return state.cards.filter(function (card) {
-      return card.category === filter;
-    });
-  }
-
-  function getCurrentCard() {
-    if (!currentCardId) {
+  function getCardById(id) {
+    if (!id) {
       return null;
     }
     return (
-      state.cards.find(function (card) {
-        return card.id === currentCardId;
+      state.cards.find(function (c) {
+        return c.id === id;
       }) || null
     );
   }
 
-  function pickNextCard(excludeCurrent) {
-    const pool = getFilteredCards(activeFilter);
-    if (pool.length === 0) {
-      currentCardId = null;
-      renderCard(false);
-      return;
+  function getCardsByCategory(category) {
+    if (category === "all") {
+      return state.cards;
     }
-
-    let candidates = pool;
-    if (excludeCurrent && currentCardId && pool.length > 1) {
-      candidates = pool.filter(function (card) {
-        return card.id !== currentCardId;
-      });
-    }
-
-    const randomIndex = Math.floor(Math.random() * candidates.length);
-    currentCardId = candidates[randomIndex].id;
-    renderCard(true);
+    return state.cards.filter(function (c) {
+      return c.category === category;
+    });
   }
 
-  function renderCard(animate) {
-    const card = getCurrentCard();
-    const filtered = getFilteredCards(activeFilter);
+  function pickNextReflection(excludeCurrent) {
+    const pool = getCardsByCategory("reflection");
+    if (pool.length === 0) {
+      state.currentReflectionId = null;
+      return;
+    }
+    let candidates = pool;
+    if (excludeCurrent && state.currentReflectionId && pool.length > 1) {
+      candidates = pool.filter(function (c) {
+        return c.id !== state.currentReflectionId;
+      });
+    }
+    const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+    state.currentReflectionId = chosen.id;
+  }
 
-    const updateContent = function () {
+  function getActiveCategoryToShow() {
+    if (activeMode === "challenge") {
+      return "challenge";
+    }
+    if (activeMode === "reflection") {
+      return "reflection";
+    }
+    // Rhythm mode: Challenge first, then Reflection, alternating.
+    // If all challenges are completed, still allow showing completion or reflection.
+    return state.rhythmStep;
+  }
+
+  function getActiveCard() {
+    const category = getActiveCategoryToShow();
+    if (category === "challenge") {
+      if (state.challengeQueue.length === 0) {
+        return null;
+      }
+      return getCardById(state.challengeQueue[0]);
+    }
+    if (!state.currentReflectionId || !getCardById(state.currentReflectionId)) {
+      pickNextReflection(false);
+    }
+    return getCardById(state.currentReflectionId);
+  }
+
+  function setNoteExpanded(expanded) {
+    noteBox.hidden = !expanded;
+    toggleNoteBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
+    const hasText = cardNoteInput.value.trim().length > 0;
+    if (expanded) {
+      toggleNoteBtn.textContent = "Notiz ausblenden";
+    } else {
+      toggleNoteBtn.textContent = hasText ? "Notiz anzeigen" : "Notiz hinzufügen";
+    }
+  }
+
+  function renderMainCard(animate) {
+    const categoryToShow = getActiveCategoryToShow();
+    const card = getActiveCard();
+    const totalChallenges = getCardsByCategory("challenge").length;
+    const doneChallenges = Object.keys(state.completedChallenges).length;
+
+    const update = function () {
+      // Reset any swipe transforms
+      cardDisplay.style.transform = "";
+      cardDisplay.classList.remove("fly-left", "fly-right", "is-dragging");
+      swipeBadgeLeft.style.opacity = "0";
+      swipeBadgeRight.style.opacity = "0";
+
+      // Rhythm status line
+      if (activeMode === "rhythm") {
+        if (categoryToShow === "challenge") {
+          rhythmStatusEl.textContent =
+            "Schritt 1 von 2: Impuls für den Tag · danach folgt deine Abend-Reflexion";
+        } else {
+          rhythmStatusEl.textContent =
+            "Schritt 2 von 2: Ruhige Reflexion für den Abend";
+        }
+      } else if (activeMode === "challenge") {
+        rhythmStatusEl.textContent =
+          doneChallenges + " von " + totalChallenges + " Challenges gemeistert";
+      } else {
+        rhythmStatusEl.textContent =
+          "Reflexionsfragen bleiben im Stapel und können beliebig wiederholt werden";
+      }
+
+      // Empty or completed challenge deck state
       if (!card) {
-        cardCategoryEl.textContent =
-          activeFilter === "all" ? "Keine Karten" : CATEGORY_LABELS[activeFilter];
-        cardTextEl.textContent = "In dieser Kategorie sind derzeit keine Karten vorhanden.";
+        cardDisplay.classList.remove("is-swipeable");
+        interactionArea.hidden = true;
         cardTextEl.classList.add("card-empty");
-        interactionArea.style.visibility = "hidden";
-        nextCardBtn.disabled = true;
+        cardStepHintEl.textContent = "";
+        cardScienceHintEl.textContent = "";
+
+        if (categoryToShow === "challenge" && totalChallenges > 0) {
+          cardCategoryEl.textContent = "Alle Challenges gemeistert";
+          cardTextEl.textContent =
+            "Du hast alle " +
+            totalChallenges +
+            " Alltags-Challenges dieser Runde umgesetzt. Schau in deinen Fortschritt oder starte eine neue Runde.";
+          deckCompleteArea.hidden = false;
+        } else {
+          cardCategoryEl.textContent = CATEGORY_LABELS[categoryToShow] || "Keine Karten";
+          cardTextEl.textContent =
+            "In dieser Kategorie sind derzeit keine Karten vorhanden. Du kannst unter „Verwalten“ neue anlegen.";
+          deckCompleteArea.hidden = true;
+        }
         return;
       }
 
+      deckCompleteArea.hidden = true;
+      interactionArea.hidden = false;
+      cardDisplay.classList.add("is-swipeable");
       cardTextEl.classList.remove("card-empty");
-      interactionArea.style.visibility = "visible";
+
       cardCategoryEl.textContent = CATEGORY_LABELS[card.category] || "";
       cardTextEl.textContent = card.text;
 
-      const entry = state.entries[card.id] || { status: null, note: "" };
+      const draft = state.drafts[card.id] || { difficulty: null, note: "" };
 
-      statusButtons.forEach(function (btn) {
-        const isSelected = btn.dataset.status === entry.status;
-        btn.classList.toggle("is-selected", isSelected);
-        btn.setAttribute("aria-pressed", isSelected ? "true" : "false");
-      });
+      if (card.category === "challenge") {
+        const remaining = state.challengeQueue.length;
+        cardStepHintEl.textContent =
+          remaining === 1 ? "Noch 1 offen" : "Noch " + remaining + " offen";
+        cardScienceHintEl.textContent =
+          "Lege kurz im Kopf fest, wann heute der passende Moment ist – das erhöht die Umsetzung deutlich.";
+        difficultySection.hidden = false;
+        challengeActions.hidden = false;
+        reflectionActions.hidden = true;
+        swipeBadgeLeft.textContent = "Später nochmal";
+        swipeBadgeRight.textContent = "Gemacht";
+        swipeHintEl.textContent =
+          "Karte nach rechts wischen für gemacht, nach links zurück in den Stapel.";
+        cardNoteInput.placeholder =
+          "Optional: Wann heute umsetzen oder wie ist es gelaufen?";
 
-      cardNoteInput.value = entry.note || "";
+        difficultyButtons.forEach(function (btn) {
+          const isSelected = btn.dataset.difficulty === draft.difficulty;
+          btn.classList.toggle("is-selected", isSelected);
+          btn.setAttribute("aria-pressed", isSelected ? "true" : "false");
+        });
+      } else {
+        cardStepHintEl.textContent = "Wiederholbar";
+        cardScienceHintEl.textContent =
+          "Kein richtig oder falsch – ein kurzer, ehrlicher Gedanke reicht.";
+        difficultySection.hidden = true;
+        challengeActions.hidden = true;
+        reflectionActions.hidden = false;
+        swipeBadgeLeft.textContent = "Andere Frage";
+        swipeBadgeRight.textContent = "Reflektiert";
+        swipeHintEl.textContent =
+          "Nach rechts wischen zum Abschließen, nach links für eine andere Frage.";
+        cardNoteInput.placeholder = "Optional: Kurzer Gedanke zu dieser Frage";
+      }
+
+      cardNoteInput.value = draft.note || "";
       noteFeedbackEl.textContent = "";
-      nextCardBtn.disabled = filtered.length <= 1;
+      setNoteExpanded(false);
     };
 
     if (!animate) {
-      updateContent();
+      update();
       return;
     }
 
     cardDisplay.classList.add("is-transitioning");
     window.setTimeout(function () {
-      updateContent();
+      update();
       cardDisplay.classList.remove("is-transitioning");
-    }, 120);
+    }, 150);
   }
 
-  function updateEntry(cardId, patch) {
+  function updateDraft(cardId, patch) {
     if (!cardId) {
       return;
     }
-    const existing = state.entries[cardId] || { status: null, note: "" };
-    const nextStatus = patch.status !== undefined ? patch.status : existing.status;
+    const existing = state.drafts[cardId] || { difficulty: null, note: "" };
+    const nextDiff =
+      patch.difficulty !== undefined ? patch.difficulty : existing.difficulty;
     const nextNote = patch.note !== undefined ? patch.note : existing.note;
 
-    if (!nextStatus && !nextNote.trim()) {
-      delete state.entries[cardId];
+    if (!nextDiff && !nextNote.trim()) {
+      delete state.drafts[cardId];
     } else {
-      state.entries[cardId] = {
-        status: nextStatus,
+      state.drafts[cardId] = {
+        difficulty: nextDiff,
         note: nextNote,
         updatedAt: new Date().toISOString()
       };
     }
+    saveState();
+  }
+
+  function completeCurrentCard() {
+    const card = getActiveCard();
+    if (!card) {
+      return;
+    }
+    const draft = state.drafts[card.id] || { difficulty: null, note: "" };
+    const now = new Date().toISOString();
+
+    state.history.unshift({
+      id: "h-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+      cardId: card.id,
+      category: card.category,
+      text: card.text,
+      difficulty: card.category === "challenge" ? draft.difficulty || null : null,
+      note: (draft.note || "").trim(),
+      completedAt: now
+    });
+
+    if (card.category === "challenge") {
+      state.completedChallenges[card.id] = {
+        difficulty: draft.difficulty || null,
+        note: (draft.note || "").trim(),
+        completedAt: now
+      };
+      state.challengeQueue = state.challengeQueue.filter(function (id) {
+        return id !== card.id;
+      });
+      delete state.drafts[card.id];
+
+      // In Tages-Rhythmus: after Challenge -> Evening Reflection
+      if (activeMode === "rhythm" && getCardsByCategory("reflection").length > 0) {
+        state.rhythmStep = "reflection";
+      }
+    } else {
+      // Reflection stays in the deck forever; rotate to another question for next time
+      delete state.drafts[card.id];
+      pickNextReflection(true);
+
+      // In Tages-Rhythmus: after Reflection -> Next Challenge
+      if (activeMode === "rhythm") {
+        state.rhythmStep = "challenge";
+      }
+    }
 
     saveState();
+    renderMainCard(false);
+  }
+
+  function skipCurrentCard() {
+    const card = getActiveCard();
+    if (!card) {
+      return;
+    }
+
+    if (card.category === "challenge") {
+      // Remove from front and re-insert at a random position in the remaining stack
+      const rest = state.challengeQueue.slice(1);
+      if (rest.length === 0) {
+        state.challengeQueue = [card.id];
+      } else {
+        // Insert at index 1..rest.length so the user sees a different challenge right away
+        const insertIndex = 1 + Math.floor(Math.random() * rest.length);
+        rest.splice(insertIndex, 0, card.id);
+        state.challengeQueue = rest;
+      }
+    } else {
+      // Reflection simply switches to another question without removing it
+      pickNextReflection(true);
+    }
+
+    saveState();
+    renderMainCard(false);
+  }
+
+  function animateCardAction(direction) {
+    if (isAnimatingSwipe || !getActiveCard()) {
+      return;
+    }
+    isAnimatingSwipe = true;
+    cardDisplay.style.transform = "";
+    cardDisplay.classList.remove("is-dragging");
+
+    if (direction === "right") {
+      swipeBadgeRight.style.opacity = "1";
+      cardDisplay.classList.add("fly-right");
+    } else {
+      swipeBadgeLeft.style.opacity = "1";
+      cardDisplay.classList.add("fly-left");
+    }
+
+    window.setTimeout(function () {
+      if (direction === "right") {
+        completeCurrentCard();
+      } else {
+        skipCurrentCard();
+      }
+      isAnimatingSwipe = false;
+    }, 210);
+  }
+
+  function restartChallengeRound() {
+    state.completedChallenges = {};
+    state.challengeQueue = shuffleArray(
+      getCardsByCategory("challenge").map(function (c) {
+        return c.id;
+      })
+    );
+    state.rhythmStep = "challenge";
+    saveState();
+    renderMainCard(true);
+  }
+
+  // Pointer / Touch Swipe Handler
+  function initSwipeGestures() {
+    let startX = 0;
+    let startY = 0;
+    let currentX = 0;
+    let dragging = false;
+    let axisLocked = null; // "x" | "y" | null
+    let pointerId = null;
+
+    cardDisplay.addEventListener("pointerdown", function (event) {
+      if (isAnimatingSwipe || !getActiveCard()) {
+        return;
+      }
+      if (event.button && event.button !== 0) {
+        return;
+      }
+      if (event.target.closest("button, textarea, input, select")) {
+        return;
+      }
+
+      startX = event.clientX;
+      startY = event.clientY;
+      currentX = 0;
+      dragging = true;
+      axisLocked = null;
+      pointerId = event.pointerId;
+      cardDisplay.setPointerCapture(pointerId);
+    });
+
+    cardDisplay.addEventListener("pointermove", function (event) {
+      if (!dragging || event.pointerId !== pointerId) {
+        return;
+      }
+      const dx = event.clientX - startX;
+      const dy = event.clientY - startY;
+
+      if (!axisLocked) {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) {
+          return;
+        }
+        axisLocked = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
+        if (axisLocked === "y") {
+          dragging = false;
+          return;
+        }
+        cardDisplay.classList.add("is-dragging");
+      }
+
+      currentX = dx;
+      const rotation = Math.max(-10, Math.min(10, dx * 0.045));
+      cardDisplay.style.transform =
+        "translateX(" + dx + "px) rotate(" + rotation + "deg)";
+
+      const ratio = Math.min(1, Math.abs(dx) / SWIPE_THRESHOLD);
+      if (dx > 16) {
+        swipeBadgeRight.style.opacity = String(ratio);
+        swipeBadgeLeft.style.opacity = "0";
+      } else if (dx < -16) {
+        swipeBadgeLeft.style.opacity = String(ratio);
+        swipeBadgeRight.style.opacity = "0";
+      } else {
+        swipeBadgeLeft.style.opacity = "0";
+        swipeBadgeRight.style.opacity = "0";
+      }
+    });
+
+    function finishDrag(event) {
+      if (!dragging || event.pointerId !== pointerId) {
+        return;
+      }
+      dragging = false;
+      try {
+        cardDisplay.releasePointerCapture(pointerId);
+      } catch (err) {
+        // Ignore if already released
+      }
+
+      if (axisLocked !== "x") {
+        return;
+      }
+
+      if (currentX >= SWIPE_THRESHOLD) {
+        animateCardAction("right");
+      } else if (currentX <= -SWIPE_THRESHOLD) {
+        animateCardAction("left");
+      } else {
+        cardDisplay.classList.remove("is-dragging");
+        cardDisplay.style.transform = "";
+        swipeBadgeLeft.style.opacity = "0";
+        swipeBadgeRight.style.opacity = "0";
+      }
+    }
+
+    cardDisplay.addEventListener("pointerup", finishDrag);
+    cardDisplay.addEventListener("pointercancel", finishDrag);
+  }
+
+  // Progress / Motivation Booster Panel
+  function openProgress() {
+    renderProgressPanel();
+    progressBackdrop.hidden = false;
+    progressPanel.hidden = false;
+    closeProgressBtn.focus();
+  }
+
+  function closeProgress() {
+    progressBackdrop.hidden = true;
+    progressPanel.hidden = true;
+    openProgressBtn.focus();
+  }
+
+  function renderProgressPanel() {
+    const totalChallenges = getCardsByCategory("challenge").length;
+    const completedIds = Object.keys(state.completedChallenges);
+    const doneChallenges = completedIds.length;
+    const percent =
+      totalChallenges > 0 ? Math.round((doneChallenges / totalChallenges) * 100) : 0;
+
+    progressFractionEl.textContent = doneChallenges + " / " + totalChallenges;
+    progressPercentEl.textContent = percent + " %";
+    progressBarFillEl.style.width = percent + "%";
+
+    const challengeHistory = state.history.filter(function (h) {
+      return h.category === "challenge";
+    });
+    const hardCount = challengeHistory.filter(function (h) {
+      return h.difficulty === "fordernd";
+    }).length;
+    const reflectionCount = state.history.filter(function (h) {
+      return h.category === "reflection";
+    }).length;
+
+    statChallengesDoneEl.textContent = String(challengeHistory.length);
+    statHardDoneEl.textContent = String(hardCount);
+    statReflectionsDoneEl.textContent = String(reflectionCount);
+
+    if (challengeHistory.length === 0 && reflectionCount === 0) {
+      progressCaptionEl.textContent =
+        "Jede abgeschlossene Challenge und Reflexion erscheint hier als konkreter Nachweis deines Fortschritts.";
+    } else if (hardCount > 0) {
+      progressCaptionEl.textContent =
+        "Du hast bereits " +
+        hardCount +
+        (hardCount === 1 ? " fordernde Challenge" : " fordernde Challenges") +
+        " durchgezogen – genau diese Momente stärken deine Selbstwirksamkeit.";
+    } else if (doneChallenges === totalChallenges && totalChallenges > 0) {
+      progressCaptionEl.textContent =
+        "Alle Challenges der aktuellen Runde sind geschafft. Du kannst jederzeit eine neue Runde starten.";
+    } else {
+      progressCaptionEl.textContent =
+        "Konstante kleine Schritte wirken stärker als seltene große Vorhaben.";
+    }
+
+    const filter = historyFilterSelect.value;
+    const filteredHistory =
+      filter === "all"
+        ? state.history
+        : state.history.filter(function (h) {
+            return h.category === filter;
+          });
+
+    historyCountEl.textContent = String(filteredHistory.length);
+    historyListEl.innerHTML = "";
+
+    if (filteredHistory.length === 0) {
+      const empty = document.createElement("li");
+      empty.className = "list-empty";
+      empty.textContent = "Noch keine absolvierten Karten in dieser Ansicht.";
+      historyListEl.appendChild(empty);
+      return;
+    }
+
+    filteredHistory.forEach(function (item) {
+      const li = document.createElement("li");
+      li.className = "card-item";
+
+      const meta = document.createElement("div");
+      meta.className = "card-item-meta";
+
+      const leftSpan = document.createElement("span");
+      leftSpan.textContent =
+        (CATEGORY_LABELS[item.category] || "") +
+        (item.completedAt ? " · " + formatDate(item.completedAt) : "");
+      meta.appendChild(leftSpan);
+
+      const badges = document.createElement("div");
+      badges.className = "card-item-badges";
+
+      if (item.difficulty && DIFFICULTY_LABELS[item.difficulty]) {
+        const diffBadge = document.createElement("span");
+        diffBadge.className = "card-item-status";
+        diffBadge.textContent = DIFFICULTY_LABELS[item.difficulty];
+        badges.appendChild(diffBadge);
+      }
+
+      const doneBadge = document.createElement("span");
+      doneBadge.className = "card-item-status is-done";
+      doneBadge.textContent =
+        item.category === "challenge" ? "Gemacht" : "Reflektiert";
+      badges.appendChild(doneBadge);
+
+      meta.appendChild(badges);
+
+      const textP = document.createElement("p");
+      textP.className = "card-item-text";
+      textP.textContent = item.text;
+
+      li.appendChild(meta);
+      li.appendChild(textP);
+
+      if (item.note && item.note.trim()) {
+        const noteP = document.createElement("p");
+        noteP.className = "card-item-note";
+        noteP.textContent = item.note.trim();
+        li.appendChild(noteP);
+      }
+
+      historyListEl.appendChild(li);
+    });
   }
 
   // Theme management
@@ -437,7 +1130,7 @@
 
   function renderManagerList() {
     const listFilter = managerFilterSelect.value;
-    const cards = getFilteredCards(listFilter);
+    const cards = getCardsByCategory(listFilter);
     cardsCountEl.textContent = String(cards.length);
     cardsListEl.innerHTML = "";
 
@@ -450,7 +1143,8 @@
     }
 
     cards.forEach(function (card) {
-      const entry = state.entries[card.id];
+      const completed = state.completedChallenges[card.id];
+      const draft = state.drafts[card.id];
       const li = document.createElement("li");
       li.className = "card-item";
 
@@ -463,8 +1157,22 @@
 
       const statusSpan = document.createElement("span");
       statusSpan.className = "card-item-status";
-      statusSpan.textContent =
-        entry && entry.status ? STATUS_LABELS[entry.status] : "Offen";
+      if (card.category === "challenge") {
+        if (completed) {
+          statusSpan.classList.add("is-done");
+          statusSpan.textContent = completed.difficulty
+            ? "Gemacht · " + DIFFICULTY_LABELS[completed.difficulty]
+            : "Gemacht";
+        } else {
+          statusSpan.textContent = "Im Stapel";
+        }
+      } else {
+        const count = state.history.filter(function (h) {
+          return h.cardId === card.id;
+        }).length;
+        statusSpan.textContent =
+          count > 0 ? count + "x reflektiert" : "Wiederholbar";
+      }
       meta.appendChild(statusSpan);
 
       const textP = document.createElement("p");
@@ -474,10 +1182,12 @@
       li.appendChild(meta);
       li.appendChild(textP);
 
-      if (entry && entry.note && entry.note.trim()) {
+      const displayNote =
+        (completed && completed.note) || (draft && draft.note) || "";
+      if (displayNote.trim()) {
         const noteP = document.createElement("p");
         noteP.className = "card-item-note";
-        noteP.textContent = entry.note.trim();
+        noteP.textContent = displayNote.trim();
         li.appendChild(noteP);
       }
 
@@ -489,11 +1199,29 @@
       showBtn.className = "item-action-btn";
       showBtn.textContent = "Anzeigen";
       showBtn.addEventListener("click", function () {
-        if (activeFilter !== "all" && activeFilter !== card.category) {
-          setActiveFilter("all", false);
+        if (card.category === "challenge") {
+          // Bring card to front of challenge queue (re-open if completed)
+          delete state.completedChallenges[card.id];
+          state.challengeQueue = [card.id].concat(
+            state.challengeQueue.filter(function (id) {
+              return id !== card.id;
+            })
+          );
+          if (activeMode === "reflection") {
+            setActiveMode("challenge", false);
+          } else if (activeMode === "rhythm") {
+            state.rhythmStep = "challenge";
+          }
+        } else {
+          state.currentReflectionId = card.id;
+          if (activeMode === "challenge") {
+            setActiveMode("reflection", false);
+          } else if (activeMode === "rhythm") {
+            state.rhythmStep = "reflection";
+          }
         }
-        currentCardId = card.id;
-        renderCard(false);
+        saveState();
+        renderMainCard(false);
         closeManager();
       });
 
@@ -517,35 +1245,29 @@
     state.cards = state.cards.filter(function (card) {
       return card.id !== cardId;
     });
-    delete state.entries[cardId];
+    state.challengeQueue = state.challengeQueue.filter(function (id) {
+      return id !== cardId;
+    });
+    delete state.completedChallenges[cardId];
+    delete state.drafts[cardId];
+    if (state.currentReflectionId === cardId) {
+      pickNextReflection(false);
+    }
     state.deleted[cardId] = new Date().toISOString();
     saveState();
-
-    if (currentCardId === cardId) {
-      pickNextCard(false);
-    } else {
-      renderCard(false);
-    }
+    renderMainCard(false);
     renderManagerList();
   }
 
-  function setActiveFilter(filter, shouldPickNew) {
-    activeFilter = filter;
+  function setActiveMode(mode, shouldRender) {
+    activeMode = mode;
     filterButtons.forEach(function (btn) {
-      const isActive = btn.dataset.filter === filter;
+      const isActive = btn.dataset.filter === mode;
       btn.classList.toggle("is-active", isActive);
       btn.setAttribute("aria-pressed", isActive ? "true" : "false");
     });
-
-    if (shouldPickNew) {
-      const current = getCurrentCard();
-      const matchesFilter =
-        current && (activeFilter === "all" || current.category === activeFilter);
-      if (!matchesFilter) {
-        pickNextCard(false);
-      } else {
-        renderCard(false);
-      }
+    if (shouldRender) {
+      renderMainCard(true);
     }
   }
 
@@ -578,11 +1300,31 @@
     return new Uint8Array(buffer);
   }
 
+  function buildExportPayload() {
+    return {
+      version: 3,
+      exportedAt: new Date().toISOString(),
+      cards: state.cards,
+      challengeQueue: state.challengeQueue,
+      completedChallenges: state.completedChallenges,
+      rhythmStep: state.rhythmStep,
+      currentReflectionId: state.currentReflectionId,
+      drafts: state.drafts,
+      history: state.history,
+      deleted: state.deleted
+    };
+  }
+
   async function encodeSyncPayload(stateObj) {
     const json = JSON.stringify({
-      version: 2,
+      version: 3,
       cards: stateObj.cards,
-      entries: stateObj.entries,
+      challengeQueue: stateObj.challengeQueue,
+      completedChallenges: stateObj.completedChallenges,
+      rhythmStep: stateObj.rhythmStep,
+      currentReflectionId: stateObj.currentReflectionId,
+      drafts: stateObj.drafts,
+      history: stateObj.history,
       deleted: stateObj.deleted
     });
     const rawBytes = new TextEncoder().encode(json);
@@ -620,16 +1362,6 @@
 
     const json = new TextDecoder().decode(plainBytes);
     return normalizeState(JSON.parse(json));
-  }
-
-  function buildExportPayload() {
-    return {
-      version: 2,
-      exportedAt: new Date().toISOString(),
-      cards: state.cards,
-      entries: state.entries,
-      deleted: state.deleted
-    };
   }
 
   function exportStateAsJson() {
@@ -687,7 +1419,6 @@
         }
       }
 
-      // Fallback: share JSON file natively if supported, otherwise download JSON
       const jsonText = JSON.stringify(buildExportPayload(), null, 2);
       const datePart = new Date().toISOString().slice(0, 10);
       const fileName = "impulskarten-stand-" + datePart + ".json";
@@ -733,7 +1464,7 @@
     if (stats.updatedEntries > 0) {
       parts.push(
         stats.updatedEntries +
-          (stats.updatedEntries === 1 ? " aktualisierte Notiz/Bewertung" : " aktualisierte Notizen/Bewertungen")
+          (stats.updatedEntries === 1 ? " neuer Eintrag" : " neue Einträge")
       );
     }
     if (parts.length === 0) {
@@ -745,15 +1476,15 @@
   function openSyncDialog(incomingState) {
     pendingSyncState = incomingState;
     const cardCount = incomingState.cards.length;
-    const entryCount = Object.keys(incomingState.entries).length;
+    const historyCount = incomingState.history.length;
     syncDialogSummary.textContent =
       "Der geteilte Link enthält " +
       cardCount +
       (cardCount === 1 ? " Karte" : " Karten") +
       " und " +
-      entryCount +
-      (entryCount === 1 ? " Bewertung/Notiz" : " Bewertungen/Notizen") +
-      ". Bestehende Daten bleiben erhalten; bei Überschneidungen gilt die jeweils neuere Änderung.";
+      historyCount +
+      (historyCount === 1 ? " absolvierten Eintrag" : " absolvierte Einträge") +
+      ". Bestehende Daten bleiben erhalten; neuere Änderungen werden ergänzt.";
 
     syncBackdrop.hidden = false;
     syncDialog.hidden = false;
@@ -775,12 +1506,7 @@
     state = result.state;
     saveState();
     closeSyncDialog();
-
-    if (!getCurrentCard()) {
-      pickNextCard(false);
-    } else {
-      renderCard(false);
-    }
+    renderMainCard(false);
     renderManagerList();
     backupFeedbackEl.textContent = formatMergeFeedback(result.stats);
   }
@@ -792,7 +1518,6 @@
     }
 
     const encoded = hash.slice(SYNC_HASH_PREFIX.length).trim();
-    // Clean URL immediately so reloads do not re-trigger the dialog
     if (window.history && window.history.replaceState) {
       window.history.replaceState(
         null,
@@ -831,11 +1556,7 @@
         const result = mergeStates(state, normalized);
         state = result.state;
         saveState();
-        if (!getCurrentCard()) {
-          pickNextCard(false);
-        } else {
-          renderCard(false);
-        }
+        renderMainCard(false);
         renderManagerList();
         backupFeedbackEl.textContent = formatMergeFeedback(result.stats);
       } catch (err) {
@@ -870,47 +1591,71 @@
   // Event listeners
   filterButtons.forEach(function (btn) {
     btn.addEventListener("click", function () {
-      setActiveFilter(btn.dataset.filter, true);
+      setActiveMode(btn.dataset.filter, true);
     });
   });
 
   themeToggleBtn.addEventListener("click", toggleTheme);
 
-  nextCardBtn.addEventListener("click", function () {
-    pickNextCard(true);
-  });
-
-  statusButtons.forEach(function (btn) {
+  difficultyButtons.forEach(function (btn) {
     btn.addEventListener("click", function () {
-      if (!currentCardId) {
+      const card = getActiveCard();
+      if (!card || card.category !== "challenge") {
         return;
       }
-      const clickedStatus = btn.dataset.status;
-      const existing = state.entries[currentCardId];
-      const nextStatus =
-        existing && existing.status === clickedStatus ? null : clickedStatus;
+      const clicked = btn.dataset.difficulty;
+      const existing = state.drafts[card.id];
+      const nextDiff =
+        existing && existing.difficulty === clicked ? null : clicked;
+      updateDraft(card.id, { difficulty: nextDiff });
 
-      updateEntry(currentCardId, { status: nextStatus });
-
-      statusButtons.forEach(function (b) {
-        const isSelected = b.dataset.status === nextStatus;
+      difficultyButtons.forEach(function (b) {
+        const isSelected = b.dataset.difficulty === nextDiff;
         b.classList.toggle("is-selected", isSelected);
         b.setAttribute("aria-pressed", isSelected ? "true" : "false");
       });
     });
   });
 
+  toggleNoteBtn.addEventListener("click", function () {
+    const isCurrentlyHidden = noteBox.hidden;
+    setNoteExpanded(isCurrentlyHidden);
+    if (isCurrentlyHidden) {
+      cardNoteInput.focus();
+    }
+  });
+
   cardNoteInput.addEventListener("input", function () {
-    if (!currentCardId) {
+    const card = getActiveCard();
+    if (!card) {
       return;
     }
-    updateEntry(currentCardId, { note: cardNoteInput.value });
+    updateDraft(card.id, { note: cardNoteInput.value });
     noteFeedbackEl.textContent = "Gespeichert";
     window.clearTimeout(noteFeedbackTimer);
     noteFeedbackTimer = window.setTimeout(function () {
       noteFeedbackEl.textContent = "";
-    }, 1400);
+    }, 1300);
   });
+
+  skipChallengeBtn.addEventListener("click", function () {
+    animateCardAction("left");
+  });
+  completeChallengeBtn.addEventListener("click", function () {
+    animateCardAction("right");
+  });
+  nextReflectionBtn.addEventListener("click", function () {
+    animateCardAction("left");
+  });
+  completeReflectionBtn.addEventListener("click", function () {
+    animateCardAction("right");
+  });
+  restartChallengesBtn.addEventListener("click", restartChallengeRound);
+
+  openProgressBtn.addEventListener("click", openProgress);
+  closeProgressBtn.addEventListener("click", closeProgress);
+  progressBackdrop.addEventListener("click", closeProgress);
+  historyFilterSelect.addEventListener("change", renderProgressPanel);
 
   openManagerBtn.addEventListener("click", openManager);
   closeManagerBtn.addEventListener("click", closeManager);
@@ -924,6 +1669,8 @@
     if (event.key === "Escape") {
       if (!syncDialog.hidden) {
         closeSyncDialog();
+      } else if (!progressPanel.hidden) {
+        closeProgress();
       } else if (!managerPanel.hidden) {
         closeManager();
       }
@@ -948,16 +1695,16 @@
 
     state.cards.unshift(newCard);
     delete state.deleted[newCard.id];
+    if (category === "challenge") {
+      state.challengeQueue.unshift(newCard.id);
+    } else if (!state.currentReflectionId) {
+      state.currentReflectionId = newCard.id;
+    }
     saveState();
 
     newCardTextInput.value = "";
     renderManagerList();
-
-    if (!currentCardId) {
-      pickNextCard(false);
-    } else {
-      renderCard(false);
-    }
+    renderMainCard(false);
   });
 
   managerFilterSelect.addEventListener("change", renderManagerList);
@@ -971,7 +1718,8 @@
 
   // Initialize
   initTheme();
-  pickNextCard(false);
+  initSwipeGestures();
+  renderMainCard(false);
   registerServiceWorker();
   checkIncomingSyncHash();
 })();
