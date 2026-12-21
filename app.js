@@ -184,6 +184,62 @@
     };
   }
 
+  function syncDefaultCards(currentState) {
+    if (!Array.isArray(DEFAULT_CARDS)) {
+      return false;
+    }
+    const existingMap = new Map();
+    currentState.cards.forEach(function (c) {
+      existingMap.set(c.id, c);
+    });
+
+    const newChallengeIds = [];
+    let changed = false;
+
+    DEFAULT_CARDS.forEach(function (defCard) {
+      const id = String(defCard.id);
+      const category = defCard.category === "reflection" ? "reflection" : "challenge";
+      const text = String(defCard.text).trim();
+
+      if (currentState.deleted && currentState.deleted[id]) {
+        return;
+      }
+
+      const existing = existingMap.get(id);
+      if (!existing) {
+        currentState.cards.push({
+          id: id,
+          category: category,
+          text: text,
+          updatedAt: "1970-01-01T00:00:00.000Z"
+        });
+        if (category === "challenge" && !currentState.completedChallenges[id]) {
+          newChallengeIds.push(id);
+        }
+        changed = true;
+      } else if (
+        existing.updatedAt === "1970-01-01T00:00:00.000Z" &&
+        existing.text !== text
+      ) {
+        existing.text = text;
+        existing.category = category;
+        changed = true;
+      }
+    });
+
+    if (newChallengeIds.length > 0) {
+      shuffleArray(newChallengeIds).forEach(function (id) {
+        const insertAt =
+          currentState.challengeQueue.length > 1
+            ? 1 + Math.floor(Math.random() * currentState.challengeQueue.length)
+            : currentState.challengeQueue.length;
+        currentState.challengeQueue.splice(insertAt, 0, id);
+      });
+    }
+
+    return changed;
+  }
+
   function loadState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -191,7 +247,15 @@
         return createDefaultState();
       }
       const parsed = JSON.parse(raw);
-      return normalizeState(parsed);
+      const normalized = normalizeState(parsed);
+      if (syncDefaultCards(normalized)) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+        } catch (saveErr) {
+          // Ignore storage quota errors
+        }
+      }
+      return normalized;
     } catch (err) {
       return createDefaultState();
     }
