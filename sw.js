@@ -1,10 +1,10 @@
-const CACHE_NAME = "impulskarten-shell-v11";
+const CACHE_NAME = "impulskarten-shell-v12";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./styles.css?v=11",
-  "./cards.js?v=11",
-  "./app.js?v=11",
+  "./styles.css?v=12",
+  "./cards.js?v=12",
+  "./app.js?v=12",
   "./manifest.webmanifest",
   "./icons/icon.svg",
   "./icons/icon-192.png",
@@ -12,24 +12,50 @@ const APP_SHELL = [
   "./icons/apple-touch-icon.png"
 ];
 
+const NAV_TIMEOUT_MS = 2500;
+
+function fetchWithTimeout(request, timeoutMs) {
+  if (typeof AbortController !== "function") {
+    return fetch(request, { cache: "no-cache" });
+  }
+  const controller = new AbortController();
+  const timerId = setTimeout(() => controller.abort(), timeoutMs);
+  return fetch(request, { cache: "no-cache", signal: controller.signal }).finally(() => {
+    clearTimeout(timerId);
+  });
+}
+
+function isVersionedStaticAsset(url) {
+  return (
+    url.searchParams.has("v") ||
+    url.pathname.includes("/icons/") ||
+    url.pathname.endsWith("/manifest.webmanifest") ||
+    url.pathname === "/manifest.webmanifest"
+  );
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL))
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(APP_SHELL))
+      .then(() => self.skipWaiting())
   );
-  self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((key) => key !== CACHE_NAME)
-          .map((key) => caches.delete(key))
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key !== CACHE_NAME)
+            .map((key) => caches.delete(key))
+        )
       )
-    )
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener("fetch", (event) => {
@@ -39,13 +65,41 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Network-first bypassing stale HTTP cache so deployed updates arrive immediately when online
+  if (isVersionedStaticAsset(url)) {
+    event.respondWith(
+      caches.match(request).then((cached) => {
+        if (cached) return cached;
+        return fetch(request)
+          .then((response) => {
+            if (response && response.ok) {
+              const clone = response.clone();
+              event.waitUntil(
+                caches
+                  .open(CACHE_NAME)
+                  .then((cache) => cache.put(request, clone))
+                  .catch(() => {})
+              );
+            }
+            return response;
+          })
+          .catch(() => Response.error());
+      })
+    );
+    return;
+  }
+
+  // Network-first with timeout for navigations / HTML and unversioned same-origin resources
   event.respondWith(
-    fetch(request, { cache: "no-cache" })
+    fetchWithTimeout(request, NAV_TIMEOUT_MS)
       .then((response) => {
         if (response && response.ok) {
           const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+          event.waitUntil(
+            caches
+              .open(CACHE_NAME)
+              .then((cache) => cache.put(request, clone))
+              .catch(() => {})
+          );
         }
         return response;
       })
@@ -53,7 +107,9 @@ self.addEventListener("fetch", (event) => {
         caches.match(request).then((cached) => {
           if (cached) return cached;
           if (request.mode === "navigate") {
-            return caches.match("./index.html");
+            return caches
+              .match("./index.html")
+              .then((fallback) => fallback || Response.error());
           }
           return Response.error();
         })

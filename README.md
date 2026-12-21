@@ -1,4 +1,4 @@
-# Impulskarten
+# Impulskarten (Version 1.0)
 
 Minimalistische, lokal laufende Web-App (HTML, CSS, Vanilla JavaScript) für Alltags-Challenges und Abend-Reflexionen – ohne Frameworks, ohne Backend, ohne Gamification und offline nutzbar als PWA.
 
@@ -6,24 +6,24 @@ Minimalistische, lokal laufende Web-App (HTML, CSS, Vanilla JavaScript) für All
 
 ## Funktionen
 
-- **Tages-Rhythmus (Standardmodus):** Wechselt automatisch zwischen einer **Alltags-Challenge** für den Tag und einer **Abend-Reflexion**. Über die obere Leiste lässt sich jederzeit direkt zu **Challenges** oder **Reflexion** wechseln.
-- **Swipe-Stapel:** Karten werden nach rechts (**Gemacht** / **Reflektiert**) oder nach links (**Später nochmal** / **Andere Frage**) gewischt – am Desktop auch per Pfeiltasten (`←` / `→`). Nach jedem Swipe steht für 5 Sekunden eine **Rückgängig**-Option bereit.
-  - Nicht erledigte Challenges wandern an eine zufällige Stelle zurück in den Stapel, bis sie umgesetzt wurden.
-  - Reflexionsfragen bleiben dauerhaft im Stapel und können beliebig oft wiederholt werden.
-- **Schwierigkeitsgrad & Notizen:** Vor dem Swipen einer Challenge lässt sich optional der subjektive Schwierigkeitsgrad (**Leicht**, **Angemessen**, **Fordernd**) markieren. Jede Karte bietet auf Anfrage ein ausklappbares Notizfeld mit automatischer lokaler Speicherung.
-- **Fortschritt-Übersicht:** Zeigt den aktuellen Stand der gemeisterten Challenges, absolvierte fordernde Aufgaben, Reflexionen sowie den filterbaren Verlauf inklusive Notizen. Der Fortschritt lässt sich bei Bedarf vollständig zurücksetzen (eigene Karten bleiben erhalten).
-- **70 bodenständige Startkarten:** 45 alltagsnahe soziale Challenges und 25 ruhige Abend-Reflexionen in `cards.js` – sachlich formuliert, ohne Floskeln.
-- **Kartenverwaltung:** Eigene Karten anlegen, gezielt anzeigen oder löschen.
-- **Design & Farbschema:** Ruhige, papiernahe Oberfläche mit Serifenschrift. Folgt automatisch dem Hell-/Dunkel-Modus des Systems und lässt sich zusätzlich manuell umschalten.
+- **Tages-Rhythmus (Standardmodus):** Wechselt automatisch zwischen einer **Alltags-Challenge** für den Tag und einer **Abend-Reflexion** (inkl. dezentem Rückbezug auf die heute umgesetzte Challenge). Über die obere Leiste lässt sich jederzeit direkt zu **Challenges** oder **Reflexion** wechseln.
+- **Swipe-Stapel & Klick-Bedienung:** Karten werden nach rechts (**Gemacht** / **Reflektiert**) oder nach links (**Später nochmal** / **Andere Frage**) gewischt – alternativ auch per Klick auf die Aktionshinweise unter der Karte oder per Pfeiltasten (`←` / `→`). Nach jedem Zug steht für 5 Sekunden eine **Rückgängig**-Option bereit.
+  - Neue Challenge-Runden beginnen bewusst mit 4 leichten Einstiegs-Karten; übersprungene Challenges wandern in die hintere Hälfte des Stapels (und nach einer übersprungenen fordernden Karte folgt nach Möglichkeit eine leichtere).
+  - Reflexionsfragen laufen als wiederholbare Shuffle-Queue einmal komplett durch, bevor neu gemischt wird.
+- **Eigene Einschätzung & Notizen:** Vor dem Abschließen einer Challenge lässt sich optional einschätzen, wie fordernd sie war (**Leicht**, **Angemessen**, **Fordernd**). Jede Karte bietet ein ausklappbares Notizfeld (z. B. für eine kurze Wenn-Dann-Planung) mit automatischer lokaler Speicherung und Multi-Tab-Abgleich.
+- **Fortschritt-Übersicht:** Zeigt den aktuellen Stand der gemeisterten Challenges, absolvierte fordernde Aufgaben, Reflexionen sowie den filterbaren Verlauf (**Alle**, **Challenges**, **Reflexionen**, **Fordernd**, **Mit Notiz**). Der Fortschritt lässt sich bei Bedarf vollständig zurücksetzen (eigene Karten bleiben erhalten).
+- **73 bodenständige Startkarten:** 48 alltagsnahe soziale Challenges (gestuft in leicht, angemessen und fordernd) und 25 ruhige Abend-Reflexionen in `cards.js` – sachlich formuliert, ohne Floskeln.
+- **Kartenverwaltung:** Eigene Karten anlegen, gezielt anzeigen oder mit 2-Klick-Bestätigung löschen.
+- **Design & Farbschema:** Ruhige, papiernahe Oberfläche mit Serifenschrift und WCAG-AA-Kontrasten. Folgt automatisch dem Hell-/Dunkel-Modus des Systems, respektiert reduzierte Bewegung (`prefers-reduced-motion`) und lässt sich manuell umschalten.
 
 ## Dateien
 
 - `index.html` – Hauptansicht, Swipe-Kartenstapel, Fortschritt- & Verwaltungs-Panel sowie Sync-Bestätigungsdialog
 - `styles.css` – Layout, Light-/Dark-Mode, Animationen und mobile Safe-Areas
-- `cards.js` – 70 Standardkarten (45 Alltags-Challenges, 25 Abend-Reflexionen)
+- `cards.js` – 73 Standardkarten (48 Alltags-Challenges mit `level`, 25 Abend-Reflexionen)
 - `app.js` – Karten- & Rhythmus-Logik, Swipe-Physik, `localStorage`-Speicherung, Fortschritt, 1-Klick-Sync-Link mit Merge-Logik und Service-Worker-Registrierung
 - `manifest.webmanifest` – PWA-Metadaten für die Installation auf dem Homescreen
-- `sw.js` – Service Worker für Offline-Betrieb (Network-First mit Cache-Fallback)
+- `sw.js` – Service Worker für Offline-Betrieb (Cache-First für versionierte Assets, Network-First mit Timeout und Cache-Fallback für HTML)
 - `icons/` – App-Icons (SVG und PNGs für Android, iOS und Desktop)
 
 ## Lokal starten

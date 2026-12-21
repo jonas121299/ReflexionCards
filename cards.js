@@ -1,233 +1,296 @@
 const DEFAULT_CARDS = [
-  // Alltags-Challenges – Niederschwellig (1–18)
+  // Alltags-Challenges – Leicht (1–18)
   {
     id: "challenge-1",
     category: "challenge",
-    text: "Stelle einer Person, mit der du heute kurz zu tun hast, eine konkrete Rückfrage über das Übliche hinaus."
+    level: "leicht",
+    text: "Grüß eine Nachbarin oder einen Nachbarn im Hausflur oder vor der Tür bewusst mit Blickkontakt und einem kurzen Satz zum Tag."
   },
   {
     id: "challenge-2",
     category: "challenge",
+    level: "leicht",
     text: "Bedanke dich heute bei jemandem für eine Kleinigkeit und benenne dabei genau, was für dich hilfreich war."
   },
   {
     id: "challenge-3",
     category: "challenge",
-    text: "Halte bei einem Gespräch heute bewusst zwei Sekunden inne, bevor du antwortest, statt sofort weiterzureden."
+    level: "leicht",
+    text: "Schalte in einem Video-Call oder kurzen Online-Austausch heute bewusst die Kamera ein und halte beim Zuhören ruhig Blickkontakt Richtung Linse."
   },
   {
     id: "challenge-4",
     category: "challenge",
+    level: "leicht",
     text: "Sprich im Büro oder beim Sport jemanden, den du sonst nur flüchtig siehst, bewusst mit Gruß und kurzem Blickkontakt an."
   },
   {
     id: "challenge-5",
     category: "challenge",
-    text: "Nimm an der Kasse, im Café oder beim Bäcker kurz Blickkontakt auf und sag einen freundlichen Satz über das Übliche hinaus."
+    level: "leicht",
+    text: "Nimm an der Kasse, im Café oder beim Bäcker kurz Blickkontakt auf und sag neben dem Dank noch einen kurzen, freundlichen Satz."
   },
   {
     id: "challenge-6",
     category: "challenge",
+    level: "leicht",
     text: "Nenne dein Gegenüber in einem Gespräch heute einmal bewusst beim Namen."
   },
   {
     id: "challenge-7",
     category: "challenge",
+    level: "leicht",
     text: "Lege bei einem persönlichen Gespräch heute das Handy komplett aus dem Blickfeld und bleibe ganz beim Gegenüber."
   },
   {
     id: "challenge-8",
     category: "challenge",
+    level: "leicht",
     text: "Gib jemandem bei einer Verabschiedung heute einen kurzen, konkreten Wunsch mit statt nur einem knappen Tschüss."
   },
   {
     id: "challenge-9",
     category: "challenge",
+    level: "leicht",
     text: "Fasse in einem Gespräch kurz in eigenen Worten zusammen, was dein Gegenüber gesagt hat, bevor du deinen eigenen Punkt bringst."
   },
   {
     id: "challenge-10",
     category: "challenge",
+    level: "leicht",
     text: "Lass unterwegs beim Einkaufen oder im ÖPNV jemanden kurz vor oder halte die Tür auf und halte dabei ruhig Blickkontakt."
   },
   {
     id: "challenge-11",
     category: "challenge",
+    level: "leicht",
     text: "Überlasse in einer Gesprächsrunde bewusst jemandem das Wort, der bisher noch wenig gesagt hat."
   },
   {
     id: "challenge-12",
     category: "challenge",
+    level: "leicht",
     text: "Frage eine Kollegin oder einen Kollegen kurz nach der Woche oder dem Wochenende und hake bei der Antwort einmal ehrlich nach."
   },
   {
     id: "challenge-13",
     category: "challenge",
+    level: "leicht",
     text: "Wenn sich unterwegs, im Café oder beim Sport ein Blick kreuzt, lächle kurz statt reflexartig wegzuschauen."
   },
   {
     id: "challenge-14",
     category: "challenge",
+    level: "leicht",
     text: "Teile in einem Gespräch heute eine kurze eigene Beobachtung oder Erfahrung, ohne sie sofort kleinzureden."
   },
   {
     id: "challenge-15",
     category: "challenge",
+    level: "leicht",
     text: "Frage jemanden aus deinem Freundes- oder Familienkreis, was ihn in den letzten Tagen am meisten beschäftigt hat."
   },
   {
     id: "challenge-16",
     category: "challenge",
-    text: "Nimm ein Kompliment oder positives Feedback heute einfach mit einem ruhigen „Danke“ an, ohne es abzuschwächen."
+    level: "leicht",
+    text: "Wenn sich heute jemand bei dir bedankt oder etwas positiv erwähnt, nimm es ruhig mit „Gern“ oder „Danke“ an, ohne es mit „War ja nichts“ herunterzuspielen."
   },
   {
     id: "challenge-17",
     category: "challenge",
-    text: "Sag einer vertrauten Person heute kurz und sachlich, was du in letzter Zeit an ihr geschätzt hast."
+    level: "leicht",
+    text: "Schreib im Homeoffice oder Arbeitsalltag einer Kollegin oder einem Kollegen eine kurze Nachricht ohne Arbeitsanlass, um kurz nachzufragen, wie der Tag läuft."
   },
   {
     id: "challenge-18",
     category: "challenge",
+    level: "leicht",
     text: "Stelle in einem Gespräch eine offene Frage, die mit „Wie“ oder „Was“ beginnt, statt einer reinen Ja/Nein-Frage."
   },
 
-  // Alltags-Challenges – Angemessen / Mittel (19–36)
+  // Alltags-Challenges – Angemessen (19–35)
   {
     id: "challenge-19",
     category: "challenge",
+    level: "angemessen",
     text: "Beginne im Büro oder beim Sport ein kurzes Gespräch mit jemandem, mit dem du sonst kaum redest."
   },
   {
     id: "challenge-20",
     category: "challenge",
+    level: "angemessen",
     text: "Bitte heute jemanden um eine konkrete Einschätzung oder Empfehlung zu einem Thema, das dich ohnehin beschäftigt."
   },
   {
     id: "challenge-21",
     category: "challenge",
+    level: "angemessen",
     text: "Sprich eine eigene Meinung im Gespräch klar aus, ohne sie direkt mit „eigentlich“ oder „vielleicht“ abzuschwächen."
   },
   {
     id: "challenge-22",
     category: "challenge",
+    level: "angemessen",
     text: "Setze dich in der Pause oder beim Kaffee bewusst zu jemandem dazu, statt für dich zu bleiben."
   },
   {
     id: "challenge-23",
     category: "challenge",
+    level: "angemessen",
     text: "Stelle unterwegs jemandem eine kurze, konkrete Frage – etwa im Supermarkt, im Café oder im ÖPNV."
   },
   {
     id: "challenge-24",
     category: "challenge",
+    level: "angemessen",
     text: "Vertiefe ein Gespräch, das sonst im Smalltalk bleibt, mit einer etwas persönlicheren Nachfrage."
   },
   {
     id: "challenge-25",
     category: "challenge",
+    level: "angemessen",
     text: "Hake bei einer kleinen Unklarheit im Job oder Alltag direkt nach, statt sie stillschweigend hinzunehmen."
   },
   {
     id: "challenge-26",
     category: "challenge",
+    level: "angemessen",
     text: "Schlage einer Person aus deinem Freundes- oder Bekanntenkreis, die du länger nicht gesehen hast, konkret einen Kaffee oder ein Treffen vor."
   },
   {
     id: "challenge-27",
     category: "challenge",
+    level: "angemessen",
     text: "Mach jemandem ein konkretes Kompliment zu etwas, das dir wirklich aufgefallen ist – etwa zur Arbeitsweise, Ruhe oder einer guten Idee."
   },
   {
     id: "challenge-28",
     category: "challenge",
+    level: "angemessen",
     text: "Bringe in einer Gruppendiskussion einen eigenen Punkt ein, auch wenn schon mehrere Meinungen im Raum stehen."
   },
   {
     id: "challenge-29",
     category: "challenge",
+    level: "angemessen",
     text: "Beende ein Gespräch heute freundlich und klar, wenn du weiter musst, statt dich aus Höflichkeit festreden zu lassen."
   },
   {
     id: "challenge-30",
     category: "challenge",
+    level: "angemessen",
     text: "Bitte jemanden im Job oder Freundeskreis um einen kleinen Gefallen, den du sonst lieber allein erledigst."
   },
   {
     id: "challenge-31",
     category: "challenge",
+    level: "angemessen",
     text: "Sag bei einem Thema, das du nicht kennst, offen „Damit kenne ich mich nicht aus – wie läuft das?“ statt zu nicken."
   },
   {
     id: "challenge-32",
     category: "challenge",
+    level: "angemessen",
     text: "Stelle im Gespräch mit Familie oder Freunden eine Frage, die ihr euch lange nicht oder noch nie gestellt habt."
   },
   {
     id: "challenge-33",
     category: "challenge",
-    text: "Sprich beim Sport oder in einem Kurs jemanden kurz auf das Training, eine Übung oder die Ausrüstung an."
+    level: "angemessen",
+    text: "Melde dich in einem Video-Call oder Online-Meeting einmal aktiv per Mikrofon zu Wort – mit einer kurzen Rückfrage oder Ergänzung statt nur im Chat zu schreiben."
   },
   {
     id: "challenge-34",
     category: "challenge",
-    text: "Formuliere heute eine kleine Bitte oder einen eigenen Wunsch klar und direkt, ohne dich vorab dafür zu entschuldigen."
+    level: "angemessen",
+    text: "Ruf heute jemanden kurz an, um eine kleine Frage oder Absprache direkt zu klären, statt mehrere Chat-Nachrichten hin und her zu schreiben."
   },
   {
     id: "challenge-35",
     category: "challenge",
-    text: "Wenn dir heute jemand von einem Problem erzählt, hör erst zu und frag nach, statt sofort eine Lösung vorzuschlagen."
+    level: "angemessen",
+    text: "Frage heute jemanden, was ihn gerade im Alltag oder Job etwas nervt, und hör erst ruhig zu und frag nach, statt sofort eine Lösung vorzuschlagen."
   },
+
+  // Alltags-Challenges – Fordernd (36–48)
   {
     id: "challenge-36",
     category: "challenge",
-    text: "Frage im Café, Restaurant oder Geschäft freundlich nach, wenn etwas nicht ganz passt oder du einen kleinen Sonderwunsch hast."
+    level: "fordernd",
+    text: "Äußere im Café, Restaurant oder Geschäft heute freundlich einen kleinen Sonderwunsch oder weise ruhig darauf hin, wenn etwas nicht passt."
   },
-
-  // Alltags-Challenges – Fordernd (37–45)
   {
     id: "challenge-37",
     category: "challenge",
+    level: "fordernd",
     text: "Vertritt in einer Gesprächsrunde ruhig eine abweichende Meinung, wenn du einen Punkt anders siehst als die Mehrheit."
   },
   {
     id: "challenge-38",
     category: "challenge",
-    text: "Lehne eine Bitte oder Einladung, die dir heute nicht passt, freundlich und ohne lange Rechtfertigung ab."
+    level: "fordernd",
+    text: "Setze heute in einer laufenden Absprache, bei einer Bitte oder einem Terminvorschlag eine klare Grenze – freundlich und ohne lange Rechtfertigung."
   },
   {
     id: "challenge-39",
     category: "challenge",
+    level: "fordernd",
     text: "Beginne im Café, im Zug, beim Sport oder in einer Warteschlange ein lockeres Kurzgespräch über die gemeinsame Situation."
   },
   {
     id: "challenge-40",
     category: "challenge",
-    text: "Gib jemandem heute sachliches, konstruktives Feedback – oder bitte aktiv um ehrliches Feedback zu etwas, das du gemacht hast."
+    level: "fordernd",
+    text: "Bitte heute jemanden aktiv um ehrliches, konkretes Feedback zu einer Arbeit, Entscheidung oder Idee von dir – und hör erst einmal nur zu."
   },
   {
     id: "challenge-41",
     category: "challenge",
+    level: "fordernd",
     text: "Halte in einem Gespräch eine kurze Stille bewusst aus, ohne sie sofort mit Füllwörtern zu überbrücken."
   },
   {
     id: "challenge-42",
     category: "challenge",
+    level: "fordernd",
     text: "Sprich eine unangenehme Kleinigkeit, die du schon etwas vor dir herschiebst, heute ruhig und direkt an."
   },
   {
     id: "challenge-43",
     category: "challenge",
+    level: "fordernd",
     text: "Geh in einer größeren Runde, bei einer Veranstaltung oder beim Sport gezielt auf jemanden zu, der allein steht, und starte ein Gespräch."
   },
   {
     id: "challenge-44",
     category: "challenge",
+    level: "fordernd",
     text: "Vertraue einer Person aus deinem Freundes- oder Familienkreis heute etwas Persönliches an, das dich wirklich beschäftigt."
   },
   {
     id: "challenge-45",
     category: "challenge",
-    text: "Wenn dir jemand ins Wort fällt, sag ruhig und bestimmt: „Einen Moment, ich bringe den Gedanken kurz zu Ende.“"
+    level: "fordernd",
+    text: "Melde dich in einem Gespräch oder Call heute ruhig zurück zu Wort, wenn ein Punkt von dir untergeht oder du unterbrochen wirst – etwa mit „Einen Moment, den Gedanken bringe ich noch kurz zu Ende.“"
+  },
+  {
+    id: "challenge-46",
+    category: "challenge",
+    level: "fordernd",
+    text: "Führe heute ein Telefonat, das du eher vor dir herschiebst – etwa eine Nachfrage, Terminabsprache oder kurze Klärung –, statt eine Mail oder Nachricht zu schicken."
+  },
+  {
+    id: "challenge-47",
+    category: "challenge",
+    level: "fordernd",
+    text: "Sprich eine Nachbarin oder einen Nachbarn, mit der oder dem du bisher nur gegrüßt hast, heute aktiv für ein kurzes Gespräch an – etwa über das Haus, die Straße oder eine Kleinigkeit aus dem Alltag."
+  },
+  {
+    id: "challenge-48",
+    category: "challenge",
+    level: "fordernd",
+    text: "Gib jemandem im Job oder Alltag heute eine sachliche, konkrete Rückmeldung zu etwas, das aus deiner Sicht besser laufen könnte – ruhig und ohne es weichzuspülen."
   },
 
   // Abend-Reflexionen (1–25)
@@ -354,6 +417,6 @@ const DEFAULT_CARDS = [
   {
     id: "reflection-25",
     category: "reflection",
-    text: "Wofür kannst du dir heute Abend kurz innerlich anerkennen, dass du es durchgezogen hast?"
+    text: "Was hast du heute durchgezogen, das du heute Abend ohne Einschränkung anerkennen kannst?"
   }
 ];

@@ -14,7 +14,11 @@
     SWIPE_THRESHOLD: 85,
     FLICK_MIN_DISTANCE: 42,
     FLICK_MIN_VELOCITY: 0.45,
+    FLICK_MAX_AGE_MS: 80,
     UNDO_TIMEOUT_MS: 5000,
+    NOTE_SAVE_DEBOUNCE_MS: 250,
+    NOTICE_TIMEOUT_MS: 5000,
+    DELETE_CONFIRM_TIMEOUT_MS: 4000,
     DEFAULT_TIMESTAMP: "1970-01-01T00:00:00.000Z"
   };
 
@@ -97,6 +101,27 @@
     }
   }
 
+  function prefersReducedMotion() {
+    return Boolean(
+      window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
+  }
+
+  function getLocalDateKey(input) {
+    const d = input instanceof Date ? input : new Date(toTimestamp(input));
+    if (Number.isNaN(d.getTime())) return "";
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  function truncateText(text, maxLen) {
+    const clean = String(text || "").trim();
+    if (clean.length <= maxLen) return clean;
+    return clean.slice(0, maxLen - 1).trimEnd() + "…";
+  }
+
   // =========================================================================
   // 3. State Normalization, Merging & Persistence
   // =========================================================================
@@ -114,15 +139,21 @@
       if (seenIds.has(id)) return;
       seenIds.add(id);
 
-      cards.push({
+      const category = item.category === "reflection" ? "reflection" : "challenge";
+      const normalizedCard = {
         id,
-        category: item.category === "reflection" ? "reflection" : "challenge",
+        category,
         text: item.text.trim(),
         updatedAt:
           typeof item.updatedAt === "string"
             ? item.updatedAt
             : CONFIG.DEFAULT_TIMESTAMP
-      });
+      };
+      if (category === "challenge") {
+        const level = normalizeDifficulty(item.level);
+        if (level) normalizedCard.level = level;
+      }
+      cards.push(normalizedCard);
     });
 
     return { cards, seenIds };
@@ -149,17 +180,32 @@
     return completed;
   }
 
-  function normalizeQueue(rawQueue, challengeSet, completedChallenges) {
+  function buildFreshChallengeQueue(challengeCards, completedChallenges) {
+    const openCards = challengeCards.filter((card) => !completedChallenges[card.id]);
+    const easyCards = shuffleArray(openCards.filter((card) => card.level === "leicht"));
+    const otherCards = openCards.filter((card) => card.level !== "leicht");
+
+    const starter = easyCards.slice(0, 4);
+    const remaining = shuffleArray(easyCards.slice(4).concat(otherCards));
+    return starter.concat(remaining).map((card) => card.id);
+  }
+
+  function normalizeQueue(rawQueue, challengeCards, completedChallenges) {
+    const challengeSet = new Set(challengeCards.map((c) => c.id));
     const queue = [];
     const inQueue = new Set();
 
-    if (Array.isArray(rawQueue)) {
+    if (Array.isArray(rawQueue) && rawQueue.length > 0) {
       rawQueue.forEach((cardId) => {
         if (challengeSet.has(cardId) && !completedChallenges[cardId] && !inQueue.has(cardId)) {
           queue.push(cardId);
           inQueue.add(cardId);
         }
       });
+    }
+
+    if (queue.length === 0) {
+      return buildFreshChallengeQueue(challengeCards, completedChallenges);
     }
 
     const missing = [];
@@ -250,14 +296,13 @@
     }
 
     const { cards, seenIds } = normalizeCards(raw.cards);
-    const challengeSet = new Set(
-      cards.filter((c) => c.category === "challenge").map((c) => c.id)
-    );
+    const challengeCards = cards.filter((c) => c.category === "challenge");
+    const challengeSet = new Set(challengeCards.map((c) => c.id));
     const reflectionList = cards.filter((c) => c.category === "reflection");
     const reflectionSet = new Set(reflectionList.map((c) => c.id));
 
     const completedChallenges = normalizeCompleted(raw.completedChallenges, challengeSet);
-    const challengeQueue = normalizeQueue(raw.challengeQueue, challengeSet, completedChallenges);
+    const challengeQueue = normalizeQueue(raw.challengeQueue, challengeCards, completedChallenges);
     const drafts = normalizeDrafts(raw, seenIds);
     const history = normalizeHistory(raw.history);
 
@@ -270,13 +315,25 @@
       });
     }
 
+    const reflectionBag = [];
+    const seenBag = new Set();
+    if (Array.isArray(raw.reflectionBag)) {
+      raw.reflectionBag.forEach((cardId) => {
+        if (typeof cardId === "string" && reflectionSet.has(cardId) && !seenBag.has(cardId)) {
+          reflectionBag.push(cardId);
+          seenBag.add(cardId);
+        }
+      });
+    }
+
     let currentReflectionId =
       typeof raw.currentReflectionId === "string" && reflectionSet.has(raw.currentReflectionId)
         ? raw.currentReflectionId
         : null;
     if (!currentReflectionId && reflectionList.length > 0) {
-      currentReflectionId =
-        reflectionList[Math.floor(Math.random() * reflectionList.length)].id;
+      const freshBag = shuffleArray(reflectionList.map((c) => c.id));
+      currentReflectionId = freshBag.shift();
+      reflectionBag.splice(0, reflectionBag.length, ...freshBag);
     }
 
     return {
@@ -286,6 +343,7 @@
       completedChallenges,
       rhythmStep: raw.rhythmStep === "reflection" ? "reflection" : "challenge",
       currentReflectionId,
+      reflectionBag,
       drafts,
       history,
       deleted
@@ -294,12 +352,20 @@
 
   function createDefaultState() {
     const baseCards = Array.isArray(DEFAULT_CARDS)
-      ? DEFAULT_CARDS.map((card) => ({
-          id: String(card.id),
-          category: card.category === "reflection" ? "reflection" : "challenge",
-          text: String(card.text),
-          updatedAt: CONFIG.DEFAULT_TIMESTAMP
-        }))
+      ? DEFAULT_CARDS.map((card) => {
+          const category = card.category === "reflection" ? "reflection" : "challenge";
+          const mapped = {
+            id: String(card.id),
+            category,
+            text: String(card.text),
+            updatedAt: CONFIG.DEFAULT_TIMESTAMP
+          };
+          if (category === "challenge") {
+            const level = normalizeDifficulty(card.level);
+            if (level) mapped.level = level;
+          }
+          return mapped;
+        })
       : [];
 
     return normalizeState({
@@ -309,6 +375,7 @@
       completedChallenges: {},
       rhythmStep: "challenge",
       currentReflectionId: null,
+      reflectionBag: [],
       drafts: {},
       history: [],
       deleted: {}
@@ -326,25 +393,34 @@
       const id = String(defCard.id);
       const category = defCard.category === "reflection" ? "reflection" : "challenge";
       const text = String(defCard.text).trim();
+      const defLevel = category === "challenge" ? normalizeDifficulty(defCard.level) : null;
 
       if (currentState.deleted && currentState.deleted[id]) return;
 
       const existing = existingMap.get(id);
       if (!existing) {
-        currentState.cards.push({
+        const added = {
           id,
           category,
           text,
           updatedAt: CONFIG.DEFAULT_TIMESTAMP
-        });
+        };
+        if (defLevel) added.level = defLevel;
+        currentState.cards.push(added);
         if (category === "challenge" && !currentState.completedChallenges[id]) {
           newChallengeIds.push(id);
         }
         changed = true;
-      } else if (existing.updatedAt === CONFIG.DEFAULT_TIMESTAMP && existing.text !== text) {
-        existing.text = text;
-        existing.category = category;
-        changed = true;
+      } else {
+        if (existing.updatedAt === CONFIG.DEFAULT_TIMESTAMP && existing.text !== text) {
+          existing.text = text;
+          existing.category = category;
+          changed = true;
+        }
+        if (category === "challenge" && defLevel && existing.level !== defLevel) {
+          existing.level = defLevel;
+          changed = true;
+        }
       }
     });
 
@@ -369,6 +445,7 @@
       completedChallenges: stateObj.completedChallenges,
       rhythmStep: stateObj.rhythmStep,
       currentReflectionId: stateObj.currentReflectionId,
+      reflectionBag: stateObj.reflectionBag,
       drafts: stateObj.drafts,
       history: stateObj.history,
       deleted: stateObj.deleted
@@ -465,6 +542,7 @@
       completedChallenges: mergedCompleted,
       rhythmStep: localState.rhythmStep,
       currentReflectionId: localState.currentReflectionId,
+      reflectionBag: localState.reflectionBag,
       drafts: mergedDrafts,
       history: Array.from(historyMap.values()),
       deleted: mergedDeleted
@@ -537,6 +615,9 @@
   }
 
   async function decodeSyncPayload(encoded) {
+    if (encoded.length > CONFIG.MAX_SYNC_URL_LENGTH * 2) {
+      throw new Error("Sync-Link ist zu groß.");
+    }
     const mode = encoded.slice(0, 2);
     const bytes = base64UrlToBytes(encoded.slice(2));
     let plainBytes = bytes;
@@ -553,6 +634,10 @@
       throw new Error("Unbekanntes Link-Format.");
     }
 
+    if (plainBytes.byteLength > CONFIG.MAX_IMPORT_BYTES) {
+      throw new Error("Sync-Daten überschreiten das Größenlimit.");
+    }
+
     const json = new TextDecoder().decode(plainBytes);
     return normalizeState(JSON.parse(json));
   }
@@ -567,15 +652,21 @@
   let lastUndoSnapshot = null;
   let nextReflectionId = null;
   let lastPreviewKey = "";
+  let hasPendingNoteSave = false;
+  let appNoticeActionHandler = null;
+  let syncDialogPreviousFocus = null;
 
   const timers = {
     noteFeedback: null,
+    noteSave: null,
     undo: null,
     cardTransition: null,
-    swipeComplete: null
+    swipeComplete: null,
+    appNotice: null
   };
 
   const dom = {
+    appRoot: document.querySelector(".app"),
     themeColorMeta: document.getElementById("theme-color-meta"),
     filterButtons: document.querySelectorAll(".filter-btn"),
     themeToggleBtn: document.getElementById("theme-toggle-btn"),
@@ -592,6 +683,7 @@
     managerBackdrop: document.getElementById("manager-backdrop"),
     managerPanel: document.getElementById("manager-panel"),
 
+    cardLiveStatus: document.getElementById("card-live-status"),
     cardStackLip: document.getElementById("card-stack-lip"),
     cardNext: document.getElementById("card-next"),
     cardNextCategory: document.getElementById("card-next-category"),
@@ -602,6 +694,7 @@
     cardDisplay: document.getElementById("card-display"),
     cardCategory: document.getElementById("card-category"),
     cardStepHint: document.getElementById("card-step-hint"),
+    cardTodayContext: document.getElementById("card-today-context"),
     cardText: document.getElementById("card-text"),
 
     interactionArea: document.getElementById("interaction-area"),
@@ -613,9 +706,15 @@
     cardNoteInput: document.getElementById("card-note"),
     noteFeedback: document.getElementById("note-feedback"),
 
+    appNotice: document.getElementById("app-notice"),
+    appNoticeText: document.getElementById("app-notice-text"),
+    appNoticeAction: document.getElementById("app-notice-action"),
+
     undoBar: document.getElementById("undo-bar"),
     undoText: document.getElementById("undo-text"),
     undoBtn: document.getElementById("undo-btn"),
+    swipeCueLeftBtn: document.getElementById("swipe-cue-left-btn"),
+    swipeCueRightBtn: document.getElementById("swipe-cue-right-btn"),
     swipeCueLeft: document.getElementById("swipe-cue-left"),
     swipeCueRight: document.getElementById("swipe-cue-right"),
     deckCompleteArea: document.getElementById("deck-complete-area"),
@@ -655,18 +754,77 @@
     cancelSyncBtn: document.getElementById("cancel-sync-btn")
   };
 
-  function saveState() {
-    try {
-      localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore storage quota errors silently
+  function showAppNotice(message, options) {
+    if (!dom.appNotice || !dom.appNoticeText) return;
+    window.clearTimeout(timers.appNotice);
+    timers.appNotice = null;
+    dom.appNoticeText.textContent = message;
+
+    const opts = options || {};
+    if (dom.appNoticeAction) {
+      if (opts.actionLabel && typeof opts.onAction === "function") {
+        dom.appNoticeAction.textContent = opts.actionLabel;
+        dom.appNoticeAction.hidden = false;
+        appNoticeActionHandler = opts.onAction;
+      } else {
+        dom.appNoticeAction.hidden = true;
+        appNoticeActionHandler = null;
+      }
+    }
+
+    dom.appNotice.hidden = false;
+    if (opts.autoDismissMs && opts.autoDismissMs > 0) {
+      timers.appNotice = window.setTimeout(hideAppNotice, opts.autoDismissMs);
     }
   }
 
+  function hideAppNotice() {
+    window.clearTimeout(timers.appNotice);
+    timers.appNotice = null;
+    appNoticeActionHandler = null;
+    if (dom.appNotice) dom.appNotice.hidden = true;
+    if (dom.appNoticeAction) dom.appNoticeAction.hidden = true;
+  }
+
+  function saveState() {
+    try {
+      localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify(state));
+      return true;
+    } catch {
+      showAppNotice(
+        "Speicher voll oder blockiert – Änderungen können nicht lokal gesichert werden.",
+        { autoDismissMs: 0 }
+      );
+      return false;
+    }
+  }
+
+  function flushPendingSave(showNoteFeedback) {
+    if (!hasPendingNoteSave) return true;
+    window.clearTimeout(timers.noteSave);
+    timers.noteSave = null;
+    hasPendingNoteSave = false;
+    const saved = saveState();
+    if (showNoteFeedback && dom.noteFeedback) {
+      dom.noteFeedback.textContent = saved ? "Gespeichert" : "Nicht lokal gespeichert";
+      window.clearTimeout(timers.noteFeedback);
+      timers.noteFeedback = window.setTimeout(() => {
+        dom.noteFeedback.textContent = "";
+      }, 1300);
+    }
+    return saved;
+  }
+
   function syncModalScrollLock() {
-    const anyOpen =
-      !dom.progressPanel.hidden || !dom.managerPanel.hidden || !dom.syncDialog.hidden;
+    const progressOpen = !dom.progressPanel.hidden;
+    const managerOpen = !dom.managerPanel.hidden;
+    const syncOpen = !dom.syncDialog.hidden;
+    const anyOpen = progressOpen || managerOpen || syncOpen;
     document.body.classList.toggle("has-modal-open", anyOpen);
+
+    if (dom.appRoot) dom.appRoot.inert = anyOpen;
+    if (dom.progressPanel) dom.progressPanel.inert = syncOpen;
+    if (dom.managerPanel) dom.managerPanel.inert = syncOpen;
   }
 
   // =========================================================================
@@ -677,27 +835,52 @@
   const getCardsByCategory = (category) =>
     category === "all" ? state.cards : state.cards.filter((c) => c.category === category);
 
-  function chooseRandomReflectionId(excludeId) {
+  function refillReflectionBag(excludeId) {
+    const pool = getCardsByCategory("reflection").map((c) => c.id);
+    if (pool.length === 0) return [];
+    const shuffled = shuffleArray(pool);
+    if (shuffled.length > 1 && excludeId && shuffled[0] === excludeId) {
+      const swapIdx = 1 + Math.floor(Math.random() * (shuffled.length - 1));
+      [shuffled[0], shuffled[swapIdx]] = [shuffled[swapIdx], shuffled[0]];
+    }
+    return shuffled;
+  }
+
+  function sanitizeReflectionBag(excludeId) {
     const pool = getCardsByCategory("reflection");
-    if (pool.length === 0) return null;
-    const candidates =
-      excludeId && pool.length > 1 ? pool.filter((c) => c.id !== excludeId) : pool;
-    return candidates[Math.floor(Math.random() * candidates.length)].id;
+    const validIds = new Set(pool.map((c) => c.id));
+    if (!Array.isArray(state.reflectionBag)) {
+      state.reflectionBag = [];
+    }
+    const seen = new Set();
+    state.reflectionBag = state.reflectionBag.filter((id) => {
+      if (!validIds.has(id) || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+    if (pool.length > 1 && excludeId && state.reflectionBag[0] === excludeId) {
+      state.reflectionBag.shift();
+    }
   }
 
   function ensureNextReflectionId() {
     const pool = getCardsByCategory("reflection");
     if (pool.length === 0) {
+      state.reflectionBag = [];
       nextReflectionId = null;
       return null;
     }
-    const valid =
-      nextReflectionId &&
-      getCardById(nextReflectionId) &&
-      (pool.length === 1 || nextReflectionId !== state.currentReflectionId);
-    if (!valid) {
-      nextReflectionId = chooseRandomReflectionId(state.currentReflectionId);
+    if (pool.length === 1) {
+      state.reflectionBag = [];
+      nextReflectionId = pool[0].id;
+      return nextReflectionId;
     }
+
+    sanitizeReflectionBag(state.currentReflectionId);
+    if (state.reflectionBag.length === 0) {
+      state.reflectionBag = refillReflectionBag(state.currentReflectionId);
+    }
+    nextReflectionId = state.reflectionBag[0] || null;
     return nextReflectionId;
   }
 
@@ -705,22 +888,24 @@
     const pool = getCardsByCategory("reflection");
     if (pool.length === 0) {
       state.currentReflectionId = null;
+      state.reflectionBag = [];
       nextReflectionId = null;
       return;
     }
-    if (
-      excludeCurrent &&
-      nextReflectionId &&
-      getCardById(nextReflectionId) &&
-      (pool.length === 1 || nextReflectionId !== state.currentReflectionId)
-    ) {
-      state.currentReflectionId = nextReflectionId;
-    } else {
-      state.currentReflectionId = chooseRandomReflectionId(
-        excludeCurrent ? state.currentReflectionId : null
-      );
+    if (pool.length === 1) {
+      state.currentReflectionId = pool[0].id;
+      state.reflectionBag = [];
+      nextReflectionId = pool[0].id;
+      return;
     }
-    nextReflectionId = chooseRandomReflectionId(state.currentReflectionId);
+
+    const excludeId = excludeCurrent ? state.currentReflectionId : null;
+    sanitizeReflectionBag(excludeId);
+    if (state.reflectionBag.length === 0) {
+      state.reflectionBag = refillReflectionBag(excludeId);
+    }
+    state.currentReflectionId = state.reflectionBag.shift();
+    ensureNextReflectionId();
   }
 
   function getActiveCategoryToShow() {
@@ -740,8 +925,8 @@
     return getCardById(state.currentReflectionId);
   }
 
-  function updateDraft(cardId, patch) {
-    if (!cardId) return;
+  function updateDraft(cardId, patch, options) {
+    if (!cardId) return false;
     const existing = state.drafts[cardId] || { difficulty: null, note: "" };
     const nextDiff = patch.difficulty !== undefined ? patch.difficulty : existing.difficulty;
     const nextNote = patch.note !== undefined ? patch.note : existing.note;
@@ -755,10 +940,24 @@
         updatedAt: new Date().toISOString()
       };
     }
-    saveState();
+
+    if (options && options.debounce) {
+      hasPendingNoteSave = true;
+      window.clearTimeout(timers.noteSave);
+      timers.noteSave = window.setTimeout(() => {
+        flushPendingSave(true);
+      }, CONFIG.NOTE_SAVE_DEBOUNCE_MS);
+      return true;
+    }
+
+    window.clearTimeout(timers.noteSave);
+    timers.noteSave = null;
+    hasPendingNoteSave = false;
+    return saveState();
   }
 
   function completeCurrentCard() {
+    flushPendingSave(false);
     const card = getActiveCard();
     if (!card) return;
     const draft = state.drafts[card.id] || { difficulty: null, note: "" };
@@ -800,7 +999,25 @@
     renderMainCard(false, "none");
   }
 
+  function getNextChallengeAfterSkip(currentCard) {
+    const rest = state.challengeQueue.slice(1);
+    if (rest.length === 0) return currentCard;
+    if (currentCard.level === "fordernd") {
+      const firstNext = getCardById(rest[0]);
+      if (firstNext && firstNext.level === "fordernd") {
+        const gentlerId = rest.find((id, idx) => {
+          if (idx === 0) return false;
+          const c = getCardById(id);
+          return c && c.level !== "fordernd";
+        });
+        if (gentlerId) return getCardById(gentlerId);
+      }
+    }
+    return getCardById(rest[0]);
+  }
+
   function skipCurrentCard() {
+    flushPendingSave(false);
     const card = getActiveCard();
     if (!card) return;
 
@@ -809,7 +1026,21 @@
       if (rest.length === 0) {
         state.challengeQueue = [card.id];
       } else {
-        const insertIndex = 1 + Math.floor(Math.random() * rest.length);
+        if (card.level === "fordernd") {
+          const firstNext = getCardById(rest[0]);
+          if (firstNext && firstNext.level === "fordernd") {
+            const gentlerIdx = rest.findIndex((id, idx) => {
+              if (idx === 0) return false;
+              const c = getCardById(id);
+              return c && c.level !== "fordernd";
+            });
+            if (gentlerIdx !== -1) {
+              [rest[0], rest[gentlerIdx]] = [rest[gentlerIdx], rest[0]];
+            }
+          }
+        }
+        const minIdx = Math.max(1, Math.floor(rest.length / 2));
+        const insertIndex = minIdx + Math.floor(Math.random() * (rest.length - minIdx + 1));
         rest.splice(insertIndex, 0, card.id);
         state.challengeQueue = rest;
       }
@@ -884,9 +1115,7 @@
       }
 
       // Left swipe on challenge: skip -> next in queue (or same card if only 1 left)
-      const nextId =
-        state.challengeQueue.length > 1 ? state.challengeQueue[1] : current.id;
-      const nextChallenge = getCardById(nextId);
+      const nextChallenge = getNextChallengeAfterSkip(current);
       if (!nextChallenge) return null;
       return {
         type: "card",
@@ -1009,6 +1238,10 @@
         dom.interactionArea.hidden = true;
         dom.cardText.classList.add("card-empty");
         dom.cardStepHint.textContent = "";
+        if (dom.cardTodayContext) {
+          dom.cardTodayContext.textContent = "";
+          dom.cardTodayContext.hidden = true;
+        }
 
         if (categoryToShow === "challenge" && totalChallenges > 0) {
           dom.cardCategory.textContent = "Alle Challenges gemeistert";
@@ -1019,6 +1252,9 @@
           dom.cardText.textContent =
             "In dieser Kategorie sind derzeit keine Karten vorhanden. Du kannst unter „Verwalten“ neue anlegen.";
           dom.deckCompleteArea.hidden = true;
+        }
+        if (dom.cardLiveStatus) {
+          dom.cardLiveStatus.textContent = dom.cardCategory.textContent;
         }
         return;
       }
@@ -1041,7 +1277,11 @@
         dom.swipeCueLeft.textContent = "Später";
         dom.swipeCueRight.textContent = "Gemacht";
         dom.cardNoteInput.placeholder =
-          "Optional: Wann heute umsetzen oder wie ist es gelaufen?";
+          "Wann und wo heute? (z. B. nach dem Mittagessen)";
+        if (dom.cardTodayContext) {
+          dom.cardTodayContext.textContent = "";
+          dom.cardTodayContext.hidden = true;
+        }
 
         dom.difficultyButtons.forEach((btn) => {
           const isSelected = btn.dataset.difficulty === draft.difficulty;
@@ -1057,15 +1297,37 @@
         dom.swipeCueLeft.textContent = "Andere Frage";
         dom.swipeCueRight.textContent = "Reflektiert";
         dom.cardNoteInput.placeholder = "Optional: Kurzer Gedanke zu dieser Frage";
+
+        if (dom.cardTodayContext) {
+          let todayChallenge = null;
+          if (activeMode === "rhythm") {
+            const todayKey = getLocalDateKey(new Date());
+            todayChallenge = state.history.find(
+              (h) => h.category === "challenge" && getLocalDateKey(h.completedAt) === todayKey
+            );
+          }
+          if (todayChallenge) {
+            dom.cardTodayContext.textContent =
+              "Heute umgesetzt: " + truncateText(todayChallenge.text, 110);
+            dom.cardTodayContext.hidden = false;
+          } else {
+            dom.cardTodayContext.textContent = "";
+            dom.cardTodayContext.hidden = true;
+          }
+        }
       }
 
       dom.cardNoteInput.value = draft.note || "";
       dom.noteFeedback.textContent = "";
-      setNoteExpanded(false);
+      setNoteExpanded(Boolean(draft.note && draft.note.trim()));
       renderNextCard("right", true);
+
+      if (dom.cardLiveStatus) {
+        dom.cardLiveStatus.textContent = `${CATEGORY_LABELS[card.category] || ""}: ${card.text}`;
+      }
     };
 
-    if (!animate) {
+    if (!animate || prefersReducedMotion()) {
       applyUpdate();
       triggerCardEnterAnimation(enterMode);
       return;
@@ -1106,12 +1368,27 @@
     if (!dom.managerPanel.hidden) renderManagerList();
   }
 
+  function cancelPendingSwipe() {
+    window.clearTimeout(timers.swipeComplete);
+    timers.swipeComplete = null;
+    window.clearTimeout(timers.cardTransition);
+    timers.cardTransition = null;
+    isAnimatingSwipe = false;
+    dom.cardDisplay.classList.remove("is-transitioning");
+    dom.cardNext.style.visibility = "";
+    resetSwipeVisuals(true);
+  }
+
   function animateCardAction(direction) {
     const activeCard = getActiveCard();
     if (isAnimatingSwipe || !activeCard) return;
 
     isAnimatingSwipe = true;
     window.clearTimeout(timers.cardTransition);
+    timers.cardTransition = null;
+    dom.cardDisplay.classList.remove("is-transitioning");
+    dom.cardNext.style.visibility = "";
+
     const undoSnapshot = { state: cloneDeep(state), activeMode };
     const undoMessage =
       direction === "right"
@@ -1125,6 +1402,17 @@
     triggerHaptic(12);
     renderNextCard(direction);
     dom.cardDisplay.classList.remove("is-undo-entering", "is-dragging");
+
+    if (prefersReducedMotion()) {
+      if (direction === "right") {
+        completeCurrentCard();
+      } else {
+        skipCurrentCard();
+      }
+      showUndoBar(undoMessage, undoSnapshot);
+      isAnimatingSwipe = false;
+      return;
+    }
 
     window.requestAnimationFrame(() => {
       const flyDistance = Math.max(window.innerWidth * 0.72, 420);
@@ -1141,6 +1429,7 @@
       inactiveBadge.style.opacity = "0";
 
       timers.swipeComplete = window.setTimeout(() => {
+        timers.swipeComplete = null;
         if (direction === "right") {
           completeCurrentCard();
         } else {
@@ -1164,6 +1453,17 @@
     let crossedThreshold = false;
     let axisLocked = null;
     let pointerId = null;
+    let hasPointerCapture = false;
+
+    const releaseCaptureIfHeld = () => {
+      if (!hasPointerCapture || pointerId === null) return;
+      hasPointerCapture = false;
+      try {
+        dom.cardDisplay.releasePointerCapture(pointerId);
+      } catch {
+        // Ignore if already released
+      }
+    };
 
     dom.cardDisplay.addEventListener("pointerdown", (event) => {
       if (isAnimatingSwipe || !getActiveCard()) return;
@@ -1181,8 +1481,8 @@
       crossedThreshold = false;
       axisLocked = null;
       pointerId = event.pointerId;
+      hasPointerCapture = false;
       dom.cardDisplay.classList.remove("is-undo-entering");
-      dom.cardDisplay.setPointerCapture(pointerId);
     });
 
     dom.cardDisplay.addEventListener("pointermove", (event) => {
@@ -1199,6 +1499,12 @@
           return;
         }
         dom.cardDisplay.classList.add("is-dragging");
+        try {
+          dom.cardDisplay.setPointerCapture(pointerId);
+          hasPointerCapture = true;
+        } catch {
+          hasPointerCapture = false;
+        }
       }
 
       const dt = Math.max(1, now - lastTime);
@@ -1242,26 +1548,34 @@
       }
     });
 
+    const cancelDrag = (event) => {
+      if (!dragging || event.pointerId !== pointerId) return;
+      dragging = false;
+      releaseCaptureIfHeld();
+      axisLocked = null;
+      resetSwipeVisuals(false);
+    };
+
     const finishDrag = (event) => {
       if (!dragging || event.pointerId !== pointerId) return;
       dragging = false;
-      try {
-        dom.cardDisplay.releasePointerCapture(pointerId);
-      } catch {
-        // Ignore if already released
-      }
+      releaseCaptureIfHeld();
 
       if (axisLocked !== "x") return;
 
-      const elapsed = Math.max(1, performance.now() - startTime);
+      const now = performance.now();
+      const elapsed = Math.max(1, now - startTime);
       const avgVelocity = currentX / elapsed;
       const effectiveVelocity =
         Math.abs(velocityX) > Math.abs(avgVelocity) ? velocityX : avgVelocity;
+      const isRecentMove = now - lastTime < CONFIG.FLICK_MAX_AGE_MS;
 
       const isFlickRight =
+        isRecentMove &&
         currentX >= CONFIG.FLICK_MIN_DISTANCE &&
         effectiveVelocity >= CONFIG.FLICK_MIN_VELOCITY;
       const isFlickLeft =
+        isRecentMove &&
         currentX <= -CONFIG.FLICK_MIN_DISTANCE &&
         effectiveVelocity <= -CONFIG.FLICK_MIN_VELOCITY;
 
@@ -1275,7 +1589,7 @@
     };
 
     dom.cardDisplay.addEventListener("pointerup", finishDrag);
-    dom.cardDisplay.addEventListener("pointercancel", finishDrag);
+    dom.cardDisplay.addEventListener("pointercancel", cancelDrag);
   }
 
   // =========================================================================
@@ -1299,14 +1613,17 @@
   }
 
   function resetAllProgress() {
+    cancelPendingSwipe();
     hideUndoBar();
     state.completedChallenges = {};
     state.history = [];
     state.drafts = {};
-    state.challengeQueue = shuffleArray(
-      getCardsByCategory("challenge").map((c) => c.id)
+    state.challengeQueue = buildFreshChallengeQueue(
+      getCardsByCategory("challenge"),
+      state.completedChallenges
     );
     state.rhythmStep = "challenge";
+    state.reflectionBag = [];
     pickNextReflection(false);
     saveState();
 
@@ -1322,8 +1639,9 @@
   function restartChallengeRound() {
     hideUndoBar();
     state.completedChallenges = {};
-    state.challengeQueue = shuffleArray(
-      getCardsByCategory("challenge").map((c) => c.id)
+    state.challengeQueue = buildFreshChallengeQueue(
+      getCardsByCategory("challenge"),
+      state.completedChallenges
     );
     state.rhythmStep = "challenge";
     saveState();
@@ -1359,21 +1677,25 @@
     if (challengeDoneCount === 0 && reflectionCount === 0) {
       dom.progressCaption.textContent =
         "Jede abgeschlossene Challenge und Reflexion erscheint hier als konkreter Nachweis deines Fortschritts.";
-    } else if (hardCount > 0) {
-      dom.progressCaption.textContent = `Du hast bereits ${hardCount} ${hardCount === 1 ? "fordernde Challenge" : "fordernde Challenges"} durchgezogen – genau diese Momente stärken deine Selbstwirksamkeit.`;
     } else if (doneChallenges === totalChallenges && totalChallenges > 0) {
       dom.progressCaption.textContent =
         "Alle Challenges der aktuellen Runde sind geschafft. Du kannst jederzeit eine neue Runde starten.";
+    } else if (hardCount > 0) {
+      dom.progressCaption.textContent = `Du hast bereits ${hardCount} ${hardCount === 1 ? "fordernde Challenge" : "fordernde Challenges"} durchgezogen – genau diese Momente stärken deine Selbstwirksamkeit.`;
     } else {
       dom.progressCaption.textContent =
         "Konstante kleine Schritte wirken stärker als seltene große Vorhaben.";
     }
 
     const filter = dom.historyFilter.value;
-    const filteredHistory =
-      filter === "all"
-        ? state.history
-        : state.history.filter((h) => h.category === filter);
+    let filteredHistory = state.history;
+    if (filter === "challenge" || filter === "reflection") {
+      filteredHistory = state.history.filter((h) => h.category === filter);
+    } else if (filter === "fordernd") {
+      filteredHistory = state.history.filter((h) => h.difficulty === "fordernd");
+    } else if (filter === "with-note") {
+      filteredHistory = state.history.filter((h) => Boolean(h.note && h.note.trim()));
+    }
 
     dom.historyCount.textContent = String(filteredHistory.length);
 
@@ -1490,6 +1812,7 @@
       const showBtn = createEl("button", "item-action-btn", "Anzeigen");
       showBtn.type = "button";
       showBtn.addEventListener("click", () => {
+        hideUndoBar();
         if (card.category === "challenge") {
           delete state.completedChallenges[card.id];
           state.challengeQueue = [
@@ -1516,7 +1839,20 @@
 
       const deleteBtn = createEl("button", "item-action-btn", "Löschen");
       deleteBtn.type = "button";
-      deleteBtn.addEventListener("click", () => deleteCard(card.id));
+      let confirmDeleteTimer = null;
+      deleteBtn.addEventListener("click", () => {
+        if (deleteBtn.classList.contains("is-confirming")) {
+          window.clearTimeout(confirmDeleteTimer);
+          deleteCard(card.id);
+          return;
+        }
+        deleteBtn.classList.add("is-confirming");
+        deleteBtn.textContent = "Wirklich löschen?";
+        confirmDeleteTimer = window.setTimeout(() => {
+          deleteBtn.classList.remove("is-confirming");
+          deleteBtn.textContent = "Löschen";
+        }, CONFIG.DELETE_CONFIRM_TIMEOUT_MS);
+      });
 
       actions.append(showBtn, deleteBtn);
       li.appendChild(actions);
@@ -1527,9 +1863,11 @@
   }
 
   function deleteCard(cardId) {
+    cancelPendingSwipe();
     hideUndoBar();
     state.cards = state.cards.filter((card) => card.id !== cardId);
     state.challengeQueue = state.challengeQueue.filter((id) => id !== cardId);
+    state.reflectionBag = (state.reflectionBag || []).filter((id) => id !== cardId);
     delete state.completedChallenges[cardId];
     delete state.drafts[cardId];
     if (state.currentReflectionId === cardId) pickNextReflection(false);
@@ -1644,6 +1982,9 @@
   }
 
   function openSyncDialog(incomingState) {
+    if (dom.syncDialog.hidden) {
+      syncDialogPreviousFocus = document.activeElement;
+    }
     pendingSyncState = incomingState;
     const cardCount = incomingState.cards.length;
     const historyCount = incomingState.history.length;
@@ -1659,6 +2000,14 @@
     dom.syncBackdrop.hidden = true;
     dom.syncDialog.hidden = true;
     syncModalScrollLock();
+    if (syncDialogPreviousFocus && typeof syncDialogPreviousFocus.focus === "function") {
+      try {
+        syncDialogPreviousFocus.focus();
+      } catch {
+        // Ignore if element is no longer focusable
+      }
+    }
+    syncDialogPreviousFocus = null;
   }
 
   function confirmSyncMerge() {
@@ -1666,13 +2015,17 @@
       closeSyncDialog();
       return;
     }
+    cancelPendingSwipe();
+    hideUndoBar();
     const result = mergeStates(state, pendingSyncState);
     state = result.state;
     saveState();
     closeSyncDialog();
     renderMainCard(false);
     if (!dom.managerPanel.hidden) renderManagerList();
-    dom.backupFeedback.textContent = formatMergeFeedback(result.stats);
+    const feedback = formatMergeFeedback(result.stats);
+    dom.backupFeedback.textContent = feedback;
+    showAppNotice(feedback, { autoDismissMs: CONFIG.NOTICE_TIMEOUT_MS });
   }
 
   async function checkIncomingSyncHash() {
@@ -1680,9 +2033,13 @@
     if (!hash.startsWith(CONFIG.SYNC_HASH_PREFIX)) return;
 
     const encoded = hash.slice(CONFIG.SYNC_HASH_PREFIX.length).trim();
-    if (window.history && window.history.replaceState) {
-      window.history.replaceState(null, "", window.location.pathname + window.location.search);
-    } else {
+    try {
+      if (window.history && window.history.replaceState) {
+        window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      } else {
+        window.location.hash = "";
+      }
+    } catch {
       window.location.hash = "";
     }
     if (!encoded) return;
@@ -1711,6 +2068,8 @@
     reader.onload = () => {
       try {
         const normalized = normalizeState(JSON.parse(String(reader.result)));
+        cancelPendingSwipe();
+        hideUndoBar();
         const result = mergeStates(state, normalized);
         state = result.state;
         saveState();
@@ -1756,12 +2115,21 @@
   }
 
   function initTheme() {
-    const saved = localStorage.getItem(CONFIG.THEME_KEY);
+    let saved = null;
+    try {
+      saved = localStorage.getItem(CONFIG.THEME_KEY);
+    } catch {
+      saved = null;
+    }
     applyTheme(saved === "dark" || saved === "light" ? saved : getSystemTheme());
 
     if (colorSchemeMedia) {
       const onSystemChange = (event) => {
-        localStorage.removeItem(CONFIG.THEME_KEY);
+        try {
+          localStorage.removeItem(CONFIG.THEME_KEY);
+        } catch {
+          // Ignore storage errors
+        }
         applyTheme(event.matches ? "dark" : "light");
       };
       if (typeof colorSchemeMedia.addEventListener === "function") {
@@ -1775,10 +2143,14 @@
   function toggleTheme() {
     const current = document.documentElement.getAttribute("data-theme");
     const next = current === "dark" ? "light" : "dark";
-    if (next === getSystemTheme()) {
-      localStorage.removeItem(CONFIG.THEME_KEY);
-    } else {
-      localStorage.setItem(CONFIG.THEME_KEY, next);
+    try {
+      if (next === getSystemTheme()) {
+        localStorage.removeItem(CONFIG.THEME_KEY);
+      } else {
+        localStorage.setItem(CONFIG.THEME_KEY, next);
+      }
+    } catch {
+      // Ignore storage errors
     }
     applyTheme(next);
   }
@@ -1791,7 +2163,32 @@
 
     if ("serviceWorker" in navigator && isSecureOrLocal) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js").catch(() => {});
+        navigator.serviceWorker
+          .register("./sw.js")
+          .then((registration) => {
+            const notifyUpdate = () => {
+              showAppNotice("Neue Version verfügbar", {
+                actionLabel: "Neu laden",
+                onAction: () => window.location.reload(),
+                autoDismissMs: 0
+              });
+            };
+
+            if (registration.waiting && navigator.serviceWorker.controller) {
+              notifyUpdate();
+            }
+
+            registration.addEventListener("updatefound", () => {
+              const newWorker = registration.installing;
+              if (!newWorker) return;
+              newWorker.addEventListener("statechange", () => {
+                if (newWorker.state === "installed" && navigator.serviceWorker.controller) {
+                  notifyUpdate();
+                }
+              });
+            });
+          })
+          .catch(() => {});
       });
     }
   }
@@ -1832,19 +2229,48 @@
     dom.toggleNoteBtn.addEventListener("click", () => {
       const opening = dom.noteBox.hidden;
       setNoteExpanded(opening);
-      if (opening) dom.cardNoteInput.focus();
+      if (opening) {
+        dom.cardNoteInput.focus();
+        if (typeof dom.cardNoteInput.scrollIntoView === "function") {
+          dom.cardNoteInput.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+      }
     });
 
     dom.cardNoteInput.addEventListener("input", () => {
       const card = getActiveCard();
       if (!card) return;
-      updateDraft(card.id, { note: dom.cardNoteInput.value });
-      dom.noteFeedback.textContent = "Gespeichert";
-      window.clearTimeout(timers.noteFeedback);
-      timers.noteFeedback = window.setTimeout(() => {
-        dom.noteFeedback.textContent = "";
-      }, 1300);
+      updateDraft(card.id, { note: dom.cardNoteInput.value }, { debounce: true });
     });
+
+    dom.cardNoteInput.addEventListener("blur", () => {
+      flushPendingSave(true);
+    });
+
+    window.addEventListener("pagehide", () => {
+      flushPendingSave(false);
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") {
+        flushPendingSave(false);
+      }
+    });
+
+    if (dom.appNoticeAction) {
+      dom.appNoticeAction.addEventListener("click", () => {
+        if (typeof appNoticeActionHandler === "function") {
+          appNoticeActionHandler();
+        }
+      });
+    }
+
+    if (dom.swipeCueLeftBtn) {
+      dom.swipeCueLeftBtn.addEventListener("click", () => animateCardAction("left"));
+    }
+    if (dom.swipeCueRightBtn) {
+      dom.swipeCueRightBtn.addEventListener("click", () => animateCardAction("right"));
+    }
 
     dom.restartChallengesBtn.addEventListener("click", restartChallengeRound);
     dom.undoBtn.addEventListener("click", performUndo);
@@ -1856,10 +2282,12 @@
     dom.resetProgressBtn.addEventListener("click", () => {
       dom.resetProgressBtn.hidden = true;
       dom.resetConfirmBox.hidden = false;
+      dom.cancelResetBtn.focus();
     });
     dom.cancelResetBtn.addEventListener("click", () => {
       dom.resetConfirmBox.hidden = true;
       dom.resetProgressBtn.hidden = false;
+      dom.resetProgressBtn.focus();
     });
     dom.confirmResetBtn.addEventListener("click", resetAllProgress);
 
@@ -1895,6 +2323,7 @@
       const text = dom.newCardText.value.trim();
       if (!text) return;
 
+      hideUndoBar();
       const category =
         dom.newCardCategory.value === "reflection" ? "reflection" : "challenge";
       const newCard = {
@@ -1924,6 +2353,28 @@
     dom.importBtn.addEventListener("click", () => dom.importFileInput.click());
     dom.importFileInput.addEventListener("change", handleImportFile);
     window.addEventListener("hashchange", checkIncomingSyncHash);
+
+    window.addEventListener("storage", (event) => {
+      if (event.key === CONFIG.STORAGE_KEY && typeof event.newValue === "string") {
+        try {
+          const incoming = normalizeState(JSON.parse(event.newValue));
+          syncDefaultCards(incoming);
+          cancelPendingSwipe();
+          hideUndoBar();
+          state = incoming;
+          renderMainCard(false);
+          if (!dom.progressPanel.hidden) renderProgressPanel();
+          if (!dom.managerPanel.hidden) renderManagerList();
+        } catch {
+          // Ignore malformed external storage payloads
+        }
+      } else if (event.key === CONFIG.THEME_KEY) {
+        const savedTheme = event.newValue;
+        applyTheme(
+          savedTheme === "dark" || savedTheme === "light" ? savedTheme : getSystemTheme()
+        );
+      }
+    });
   }
 
   initTheme();
