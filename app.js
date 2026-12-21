@@ -565,6 +565,8 @@
   let pendingSyncState = null;
   let isAnimatingSwipe = false;
   let lastUndoSnapshot = null;
+  let nextReflectionId = null;
+  let lastPreviewKey = "";
 
   const timers = {
     noteFeedback: null,
@@ -590,7 +592,11 @@
     managerBackdrop: document.getElementById("manager-backdrop"),
     managerPanel: document.getElementById("manager-panel"),
 
-    cardStackBack: document.querySelector(".card-stack-back"),
+    cardStackLip: document.getElementById("card-stack-lip"),
+    cardNext: document.getElementById("card-next"),
+    cardNextCategory: document.getElementById("card-next-category"),
+    cardNextStepHint: document.getElementById("card-next-step-hint"),
+    cardNextText: document.getElementById("card-next-text"),
     swipeBadgeLeft: document.getElementById("swipe-badge-left"),
     swipeBadgeRight: document.getElementById("swipe-badge-right"),
     cardDisplay: document.getElementById("card-display"),
@@ -671,18 +677,50 @@
   const getCardsByCategory = (category) =>
     category === "all" ? state.cards : state.cards.filter((c) => c.category === category);
 
+  function chooseRandomReflectionId(excludeId) {
+    const pool = getCardsByCategory("reflection");
+    if (pool.length === 0) return null;
+    const candidates =
+      excludeId && pool.length > 1 ? pool.filter((c) => c.id !== excludeId) : pool;
+    return candidates[Math.floor(Math.random() * candidates.length)].id;
+  }
+
+  function ensureNextReflectionId() {
+    const pool = getCardsByCategory("reflection");
+    if (pool.length === 0) {
+      nextReflectionId = null;
+      return null;
+    }
+    const valid =
+      nextReflectionId &&
+      getCardById(nextReflectionId) &&
+      (pool.length === 1 || nextReflectionId !== state.currentReflectionId);
+    if (!valid) {
+      nextReflectionId = chooseRandomReflectionId(state.currentReflectionId);
+    }
+    return nextReflectionId;
+  }
+
   function pickNextReflection(excludeCurrent) {
     const pool = getCardsByCategory("reflection");
     if (pool.length === 0) {
       state.currentReflectionId = null;
+      nextReflectionId = null;
       return;
     }
-    const candidates =
-      excludeCurrent && state.currentReflectionId && pool.length > 1
-        ? pool.filter((c) => c.id !== state.currentReflectionId)
-        : pool;
-    state.currentReflectionId =
-      candidates[Math.floor(Math.random() * candidates.length)].id;
+    if (
+      excludeCurrent &&
+      nextReflectionId &&
+      getCardById(nextReflectionId) &&
+      (pool.length === 1 || nextReflectionId !== state.currentReflectionId)
+    ) {
+      state.currentReflectionId = nextReflectionId;
+    } else {
+      state.currentReflectionId = chooseRandomReflectionId(
+        excludeCurrent ? state.currentReflectionId : null
+      );
+    }
+    nextReflectionId = chooseRandomReflectionId(state.currentReflectionId);
   }
 
   function getActiveCategoryToShow() {
@@ -759,7 +797,7 @@
     }
 
     saveState();
-    renderMainCard(false);
+    renderMainCard(false, "none");
   }
 
   function skipCurrentCard() {
@@ -780,7 +818,7 @@
     }
 
     saveState();
-    renderMainCard(false);
+    renderMainCard(false, "none");
   }
 
   // =========================================================================
@@ -797,13 +835,146 @@
         : "Notiz hinzufügen";
   }
 
-  function triggerCardEnterAnimation(mode) {
-    dom.cardDisplay.classList.remove("is-entering", "is-undo-entering");
-    void dom.cardDisplay.offsetWidth;
-    dom.cardDisplay.classList.add(mode === "undo" ? "is-undo-entering" : "is-entering");
+  function formatChallengeStepHint(remaining) {
+    if (activeMode === "rhythm") return `1 / 2 · Tag (${remaining} offen)`;
+    return remaining === 1 ? "Noch 1 offen" : `Noch ${remaining} offen`;
   }
 
-  function resetSwipeVisuals() {
+  function getNextCardPreview(direction) {
+    const current = getActiveCard();
+    if (!current) return null;
+    const totalChallenges = getCardsByCategory("challenge").length;
+    const reflections = getCardsByCategory("reflection");
+
+    if (current.category === "challenge") {
+      if (direction === "right") {
+        if (activeMode === "rhythm" && reflections.length > 0) {
+          if (!state.currentReflectionId || !getCardById(state.currentReflectionId)) {
+            pickNextReflection(false);
+          }
+          const reflCard = getCardById(state.currentReflectionId);
+          if (reflCard) {
+            return {
+              type: "card",
+              card: reflCard,
+              categoryLabel: CATEGORY_LABELS.reflection,
+              stepHint: "2 / 2 · Abend"
+            };
+          }
+        }
+        if (state.challengeQueue.length > 1) {
+          const nextChallenge = getCardById(state.challengeQueue[1]);
+          if (nextChallenge) {
+            return {
+              type: "card",
+              card: nextChallenge,
+              categoryLabel: CATEGORY_LABELS.challenge,
+              stepHint: formatChallengeStepHint(state.challengeQueue.length - 1)
+            };
+          }
+        }
+        if (totalChallenges > 0) {
+          return {
+            type: "complete",
+            categoryLabel: "Alle Challenges gemeistert",
+            text: `Du hast alle ${totalChallenges} Alltags-Challenges dieser Runde umgesetzt. Schau in deinen Fortschritt oder starte eine neue Runde.`
+          };
+        }
+        return null;
+      }
+
+      // Left swipe on challenge: skip -> next in queue (or same card if only 1 left)
+      const nextId =
+        state.challengeQueue.length > 1 ? state.challengeQueue[1] : current.id;
+      const nextChallenge = getCardById(nextId);
+      if (!nextChallenge) return null;
+      return {
+        type: "card",
+        card: nextChallenge,
+        categoryLabel: CATEGORY_LABELS.challenge,
+        stepHint: formatChallengeStepHint(state.challengeQueue.length)
+      };
+    }
+
+    // Current card is reflection
+    if (direction === "right" && activeMode === "rhythm") {
+      if (state.challengeQueue.length > 0) {
+        const nextChallenge = getCardById(state.challengeQueue[0]);
+        if (nextChallenge) {
+          return {
+            type: "card",
+            card: nextChallenge,
+            categoryLabel: CATEGORY_LABELS.challenge,
+            stepHint: formatChallengeStepHint(state.challengeQueue.length)
+          };
+        }
+      }
+      if (totalChallenges > 0) {
+        return {
+          type: "complete",
+          categoryLabel: "Alle Challenges gemeistert",
+          text: `Du hast alle ${totalChallenges} Alltags-Challenges dieser Runde umgesetzt. Schau in deinen Fortschritt oder starte eine neue Runde.`
+        };
+      }
+      return null;
+    }
+
+    const nextReflId = ensureNextReflectionId();
+    const nextRefl = getCardById(nextReflId);
+    if (!nextRefl) return null;
+    return {
+      type: "card",
+      card: nextRefl,
+      categoryLabel: CATEGORY_LABELS.reflection,
+      stepHint: activeMode === "rhythm" ? "2 / 2 · Abend" : "Wiederholbar"
+    };
+  }
+
+  function renderNextCard(direction, force) {
+    const preview = getNextCardPreview(direction);
+    const key = preview
+      ? preview.type === "card"
+        ? `card:${preview.card.id}:${preview.stepHint}`
+        : `complete:${preview.categoryLabel}`
+      : "none";
+
+    if (!force && key === lastPreviewKey) return;
+    lastPreviewKey = key;
+
+    if (!preview) {
+      dom.cardNext.hidden = true;
+      if (dom.cardStackLip) dom.cardStackLip.hidden = true;
+      return;
+    }
+
+    dom.cardNext.hidden = false;
+    if (preview.type === "complete") {
+      if (dom.cardStackLip) dom.cardStackLip.hidden = true;
+      dom.cardNextCategory.textContent = preview.categoryLabel;
+      dom.cardNextStepHint.textContent = "";
+      dom.cardNextText.textContent = preview.text;
+      dom.cardNextText.classList.add("card-empty");
+    } else {
+      if (dom.cardStackLip) dom.cardStackLip.hidden = false;
+      dom.cardNextCategory.textContent = preview.categoryLabel;
+      dom.cardNextStepHint.textContent = preview.stepHint;
+      dom.cardNextText.textContent = preview.card.text;
+      dom.cardNextText.classList.remove("card-empty");
+    }
+  }
+
+  function triggerCardEnterAnimation(mode) {
+    dom.cardDisplay.classList.remove("is-undo-entering");
+    if (mode === "undo") {
+      void dom.cardDisplay.offsetWidth;
+      dom.cardDisplay.classList.add("is-undo-entering");
+    }
+  }
+
+  function resetSwipeVisuals(instant) {
+    if (instant) {
+      dom.cardDisplay.classList.add("no-transition");
+    }
     dom.cardDisplay.style.transform = "";
     dom.cardDisplay.style.opacity = "";
     dom.cardDisplay.classList.remove(
@@ -812,10 +983,9 @@
       "is-tilting-left",
       "is-tilting-right"
     );
-    if (dom.cardStackBack) {
-      dom.cardStackBack.style.transform = "";
-      dom.cardStackBack.style.opacity = "";
-      dom.cardStackBack.classList.remove("is-dragging", "is-promoting");
+    if (instant) {
+      void dom.cardDisplay.offsetWidth;
+      dom.cardDisplay.classList.remove("no-transition");
     }
     dom.swipeBadgeLeft.style.opacity = "0";
     dom.swipeBadgeLeft.style.transform = "scale(0.92)";
@@ -830,11 +1000,12 @@
     const totalChallenges = getCardsByCategory("challenge").length;
 
     const applyUpdate = () => {
-      resetSwipeVisuals();
+      resetSwipeVisuals(true);
+      dom.cardNext.style.visibility = "";
 
       if (!card) {
         dom.cardDisplay.classList.remove("is-swipeable");
-        if (dom.cardStackBack) dom.cardStackBack.hidden = true;
+        renderNextCard("right", true);
         dom.interactionArea.hidden = true;
         dom.cardText.classList.add("card-empty");
         dom.cardStepHint.textContent = "";
@@ -854,7 +1025,6 @@
 
       dom.deckCompleteArea.hidden = true;
       dom.interactionArea.hidden = false;
-      if (dom.cardStackBack) dom.cardStackBack.hidden = false;
       dom.cardDisplay.classList.add("is-swipeable");
       dom.cardText.classList.remove("card-empty");
 
@@ -864,13 +1034,7 @@
       const draft = state.drafts[card.id] || { difficulty: null, note: "" };
 
       if (card.category === "challenge") {
-        const remaining = state.challengeQueue.length;
-        dom.cardStepHint.textContent =
-          activeMode === "rhythm"
-            ? `1 / 2 · Tag (${remaining} offen)`
-            : remaining === 1
-              ? "Noch 1 offen"
-              : `Noch ${remaining} offen`;
+        dom.cardStepHint.textContent = formatChallengeStepHint(state.challengeQueue.length);
         dom.difficultySection.hidden = false;
         dom.swipeBadgeLeft.textContent = "Später nochmal";
         dom.swipeBadgeRight.textContent = "Gemacht";
@@ -898,6 +1062,7 @@
       dom.cardNoteInput.value = draft.note || "";
       dom.noteFeedback.textContent = "";
       setNoteExpanded(false);
+      renderNextCard("right", true);
     };
 
     if (!animate) {
@@ -906,6 +1071,7 @@
       return;
     }
 
+    dom.cardNext.style.visibility = "hidden";
     dom.cardDisplay.classList.add("is-transitioning");
     timers.cardTransition = window.setTimeout(() => {
       applyUpdate();
@@ -957,8 +1123,8 @@
           : "Nächste Frage gewählt";
 
     triggerHaptic(12);
-    dom.cardDisplay.classList.remove("is-entering", "is-undo-entering", "is-dragging");
-    if (dom.cardStackBack) dom.cardStackBack.classList.remove("is-dragging");
+    renderNextCard(direction);
+    dom.cardDisplay.classList.remove("is-undo-entering", "is-dragging");
 
     window.requestAnimationFrame(() => {
       const flyDistance = Math.max(window.innerWidth * 0.72, 420);
@@ -974,12 +1140,6 @@
       activeBadge.style.transform = "scale(1)";
       inactiveBadge.style.opacity = "0";
 
-      if (dom.cardStackBack) {
-        dom.cardStackBack.style.transform = "";
-        dom.cardStackBack.style.opacity = "";
-        dom.cardStackBack.classList.add("is-promoting");
-      }
-
       timers.swipeComplete = window.setTimeout(() => {
         if (direction === "right") {
           completeCurrentCard();
@@ -988,7 +1148,7 @@
         }
         showUndoBar(undoMessage, undoSnapshot);
         isAnimatingSwipe = false;
-      }, 280);
+      }, 260);
     });
   }
 
@@ -1021,7 +1181,7 @@
       crossedThreshold = false;
       axisLocked = null;
       pointerId = event.pointerId;
-      dom.cardDisplay.classList.remove("is-entering", "is-undo-entering");
+      dom.cardDisplay.classList.remove("is-undo-entering");
       dom.cardDisplay.setPointerCapture(pointerId);
     });
 
@@ -1039,7 +1199,6 @@
           return;
         }
         dom.cardDisplay.classList.add("is-dragging");
-        if (dom.cardStackBack) dom.cardStackBack.classList.add("is-dragging");
       }
 
       const dt = Math.max(1, now - lastTime);
@@ -1048,6 +1207,7 @@
       lastTime = now;
 
       currentX = dx;
+      renderNextCard(dx < 0 ? "left" : "right");
       const ratio = Math.min(1, Math.abs(dx) / CONFIG.SWIPE_THRESHOLD);
 
       if (ratio >= 1 && !crossedThreshold) {
@@ -1062,14 +1222,6 @@
       const stretchX = 1 + ratio * 0.018;
       const squashY = 1 - ratio * 0.015;
       dom.cardDisplay.style.transform = `translateX(${dx}px) translateY(${arcY.toFixed(1)}px) rotate(${rotation.toFixed(2)}deg) scale(${stretchX.toFixed(3)}, ${squashY.toFixed(3)})`;
-
-      if (dom.cardStackBack) {
-        const liftY = 12 * (1 - ratio);
-        const backScale = 0.95 + ratio * 0.05;
-        const backOpacity = 0.88 + ratio * 0.12;
-        dom.cardStackBack.style.transform = `translateY(${liftY.toFixed(1)}px) scale(${backScale.toFixed(3)})`;
-        dom.cardStackBack.style.opacity = backOpacity.toFixed(3);
-      }
 
       if (dx > 16) {
         dom.cardDisplay.classList.add("is-tilting-right");
@@ -1118,7 +1270,7 @@
       } else if (currentX <= -CONFIG.SWIPE_THRESHOLD || isFlickLeft) {
         animateCardAction("left");
       } else {
-        resetSwipeVisuals();
+        resetSwipeVisuals(false);
       }
     };
 
@@ -1649,8 +1801,8 @@
   // =========================================================================
   function bindEvents() {
     dom.cardDisplay.addEventListener("animationend", (event) => {
-      if (event.animationName === "cardTextFade" || event.animationName === "cardEnter") {
-        dom.cardDisplay.classList.remove("is-entering", "is-undo-entering");
+      if (event.animationName === "cardEnter") {
+        dom.cardDisplay.classList.remove("is-undo-entering");
       }
     });
 

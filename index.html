@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=10">
+  <link rel="stylesheet" href="styles.css?v=11">
 </head>
 <body>
   <div class="app">
@@ -75,7 +75,14 @@
           </div>
 
           <div class="card-stack-inner">
-            <div class="card-stack-back" aria-hidden="true"></div>
+            <div id="card-stack-lip" class="card-stack-lip" aria-hidden="true"></div>
+            <article id="card-next" class="card card-next" aria-hidden="true">
+              <div class="card-header-row">
+                <p id="card-next-category" class="card-category"></p>
+                <span id="card-next-step-hint" class="card-step-hint"></span>
+              </div>
+              <p id="card-next-text" class="card-text"></p>
+            </article>
             <article id="card-display" class="card">
               <div class="card-header-row">
                 <p id="card-category" class="card-category"></p>
@@ -307,7 +314,7 @@
     </div>
   </div>
 
-  <script src="cards.js?v=10"></script>
-  <script src="app.js?v=10"></script>
+  <script src="cards.js?v=11"></script>
+  <script src="app.js?v=11"></script>
 </body>
 </html>
