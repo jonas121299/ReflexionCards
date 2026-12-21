@@ -385,9 +385,35 @@
   function syncDefaultCards(currentState) {
     if (!Array.isArray(DEFAULT_CARDS)) return false;
 
+    const defaultIdSet = new Set(DEFAULT_CARDS.map((c) => String(c.id)));
+    let changed = false;
+
+    // Remove retired default cards that are no longer in DEFAULT_CARDS (keep custom user cards)
+    const removedIds = new Set();
+    currentState.cards = currentState.cards.filter((card) => {
+      if (card.updatedAt === CONFIG.DEFAULT_TIMESTAMP && !defaultIdSet.has(card.id)) {
+        removedIds.add(card.id);
+        return false;
+      }
+      return true;
+    });
+
+    if (removedIds.size > 0) {
+      changed = true;
+      currentState.challengeQueue = currentState.challengeQueue.filter((id) => !removedIds.has(id));
+      currentState.reflectionBag = currentState.reflectionBag.filter((id) => !removedIds.has(id));
+      removedIds.forEach((id) => {
+        delete currentState.completedChallenges[id];
+        delete currentState.drafts[id];
+      });
+      if (removedIds.has(currentState.currentReflectionId)) {
+        currentState.currentReflectionId = null;
+      }
+    }
+
     const existingMap = new Map(currentState.cards.map((c) => [c.id, c]));
     const newChallengeIds = [];
-    let changed = false;
+    const newReflectionIds = [];
 
     DEFAULT_CARDS.forEach((defCard) => {
       const id = String(defCard.id);
@@ -409,6 +435,8 @@
         currentState.cards.push(added);
         if (category === "challenge" && !currentState.completedChallenges[id]) {
           newChallengeIds.push(id);
+        } else if (category === "reflection") {
+          newReflectionIds.push(id);
         }
         changed = true;
       } else {
@@ -425,13 +453,27 @@
     });
 
     if (newChallengeIds.length > 0) {
-      shuffleArray(newChallengeIds).forEach((id) => {
-        const insertAt =
-          currentState.challengeQueue.length > 1
-            ? 1 + Math.floor(Math.random() * currentState.challengeQueue.length)
-            : currentState.challengeQueue.length;
-        currentState.challengeQueue.splice(insertAt, 0, id);
-      });
+      if (currentState.challengeQueue.length === 0) {
+        const challengeCards = currentState.cards.filter((c) => c.category === "challenge");
+        currentState.challengeQueue = buildFreshChallengeQueue(
+          challengeCards,
+          currentState.completedChallenges
+        );
+      } else {
+        shuffleArray(newChallengeIds).forEach((id) => {
+          const insertAt =
+            currentState.challengeQueue.length > 1
+              ? 1 + Math.floor(Math.random() * currentState.challengeQueue.length)
+              : currentState.challengeQueue.length;
+          currentState.challengeQueue.splice(insertAt, 0, id);
+        });
+      }
+    }
+
+    if (newReflectionIds.length > 0 && !currentState.currentReflectionId) {
+      const freshBag = shuffleArray(newReflectionIds);
+      currentState.currentReflectionId = freshBag.shift() || null;
+      currentState.reflectionBag = freshBag;
     }
 
     return changed;
