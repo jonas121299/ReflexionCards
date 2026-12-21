@@ -1,4 +1,4 @@
-const CACHE_NAME = "impulskarten-shell-v6";
+const CACHE_NAME = "impulskarten-shell-v7";
 const APP_SHELL = [
   "./",
   "./index.html",

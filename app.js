@@ -84,6 +84,10 @@
   const statChallengesDoneEl = document.getElementById("stat-challenges-done");
   const statHardDoneEl = document.getElementById("stat-hard-done");
   const statReflectionsDoneEl = document.getElementById("stat-reflections-done");
+  const resetProgressBtn = document.getElementById("reset-progress-btn");
+  const resetConfirmBox = document.getElementById("reset-confirm-box");
+  const cancelResetBtn = document.getElementById("cancel-reset-btn");
+  const confirmResetBtn = document.getElementById("confirm-reset-btn");
   const historyCountEl = document.getElementById("history-count");
   const historyFilterSelect = document.getElementById("history-filter");
   const historyListEl = document.getElementById("history-list");
@@ -682,6 +686,13 @@
     cardDisplay.classList.add("is-entering");
   }
 
+  // Crucial: remove .is-entering when animation finishes so forwards fill never blocks swipe transforms
+  cardDisplay.addEventListener("animationend", function (event) {
+    if (event.animationName === "cardEnter") {
+      cardDisplay.classList.remove("is-entering");
+    }
+  });
+
   function renderMainCard(animate) {
     const categoryToShow = getActiveCategoryToShow();
     const card = getActiveCard();
@@ -695,7 +706,9 @@
         cardStackBack.style.transform = "";
       }
       swipeBadgeLeft.style.opacity = "0";
+      swipeBadgeLeft.style.transform = "scale(0.92)";
       swipeBadgeRight.style.opacity = "0";
+      swipeBadgeRight.style.transform = "scale(0.92)";
 
       // Empty or completed challenge deck state
       if (!card) {
@@ -881,25 +894,54 @@
       return;
     }
     isAnimatingSwipe = true;
-    cardDisplay.style.transform = "";
-    cardDisplay.classList.remove("is-dragging");
+    cardDisplay.classList.remove("is-entering", "is-dragging");
 
-    if (direction === "right") {
-      swipeBadgeRight.style.opacity = "1";
-      cardDisplay.classList.add("fly-right");
-    } else {
-      swipeBadgeLeft.style.opacity = "1";
-      cardDisplay.classList.add("fly-left");
-    }
-
-    window.setTimeout(function () {
+    // Trigger fly-out on next frame so transition animates smoothly from current position
+    window.requestAnimationFrame(function () {
+      cardDisplay.style.transform = "";
       if (direction === "right") {
-        completeCurrentCard();
+        swipeBadgeRight.style.opacity = "1";
+        swipeBadgeRight.style.transform = "scale(1)";
+        swipeBadgeLeft.style.opacity = "0";
+        cardDisplay.classList.add("fly-right");
       } else {
-        skipCurrentCard();
+        swipeBadgeLeft.style.opacity = "1";
+        swipeBadgeLeft.style.transform = "scale(1)";
+        swipeBadgeRight.style.opacity = "0";
+        cardDisplay.classList.add("fly-left");
       }
-      isAnimatingSwipe = false;
-    }, 210);
+
+      if (cardStackBack) {
+        cardStackBack.style.transform = "translateY(-8px) scale(1.03)";
+      }
+
+      window.setTimeout(function () {
+        if (direction === "right") {
+          completeCurrentCard();
+        } else {
+          skipCurrentCard();
+        }
+        isAnimatingSwipe = false;
+      }, 240);
+    });
+  }
+
+  function resetAllProgress() {
+    state.completedChallenges = {};
+    state.history = [];
+    state.drafts = {};
+    state.challengeQueue = shuffleArray(
+      getCardsByCategory("challenge").map(function (c) {
+        return c.id;
+      })
+    );
+    state.rhythmStep = "challenge";
+    saveState();
+    resetConfirmBox.hidden = true;
+    resetProgressBtn.hidden = false;
+    renderProgressPanel();
+    renderMainCard(false);
+    renderManagerList();
   }
 
   function restartChallengeRound() {
@@ -940,6 +982,7 @@
       dragging = true;
       axisLocked = null;
       pointerId = event.pointerId;
+      cardDisplay.classList.remove("is-entering");
       cardDisplay.setPointerCapture(pointerId);
     });
 
@@ -987,9 +1030,11 @@
 
       if (dx > 16) {
         swipeBadgeRight.style.opacity = String(ratio);
+        swipeBadgeRight.style.transform = "scale(" + (0.92 + ratio * 0.08).toFixed(3) + ")";
         swipeBadgeLeft.style.opacity = "0";
       } else if (dx < -16) {
         swipeBadgeLeft.style.opacity = String(ratio);
+        swipeBadgeLeft.style.transform = "scale(" + (0.92 + ratio * 0.08).toFixed(3) + ")";
         swipeBadgeRight.style.opacity = "0";
       } else {
         swipeBadgeLeft.style.opacity = "0";
@@ -1033,6 +1078,8 @@
 
   // Progress / Motivation Booster Panel
   function openProgress() {
+    resetConfirmBox.hidden = true;
+    resetProgressBtn.hidden = false;
     renderProgressPanel();
     progressBackdrop.hidden = false;
     progressPanel.hidden = false;
@@ -1745,6 +1792,15 @@
   closeProgressBtn.addEventListener("click", closeProgress);
   progressBackdrop.addEventListener("click", closeProgress);
   historyFilterSelect.addEventListener("change", renderProgressPanel);
+  resetProgressBtn.addEventListener("click", function () {
+    resetProgressBtn.hidden = true;
+    resetConfirmBox.hidden = false;
+  });
+  cancelResetBtn.addEventListener("click", function () {
+    resetConfirmBox.hidden = true;
+    resetProgressBtn.hidden = false;
+  });
+  confirmResetBtn.addEventListener("click", resetAllProgress);
 
   openManagerBtn.addEventListener("click", openManager);
   closeManagerBtn.addEventListener("click", closeManager);

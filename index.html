@@ -69,17 +69,21 @@
     <main class="stage">
       <section class="card-shell" aria-live="polite">
         <div class="card-stack-wrap">
-          <div class="card-stack-back" aria-hidden="true"></div>
-          <div id="swipe-badge-left" class="swipe-badge swipe-badge-left" aria-hidden="true">Später nochmal</div>
-          <div id="swipe-badge-right" class="swipe-badge swipe-badge-right" aria-hidden="true">Gemacht</div>
+          <div class="swipe-status-row" aria-hidden="true">
+            <span id="swipe-badge-left" class="swipe-badge swipe-badge-left">Später nochmal</span>
+            <span id="swipe-badge-right" class="swipe-badge swipe-badge-right">Gemacht</span>
+          </div>
 
-          <article id="card-display" class="card">
-            <div class="card-header-row">
-              <p id="card-category" class="card-category"></p>
-              <span id="card-step-hint" class="card-step-hint"></span>
-            </div>
-            <h1 id="card-text" class="card-text"></h1>
-          </article>
+          <div class="card-stack-inner">
+            <div class="card-stack-back" aria-hidden="true"></div>
+            <article id="card-display" class="card">
+              <div class="card-header-row">
+                <p id="card-category" class="card-category"></p>
+                <span id="card-step-hint" class="card-step-hint"></span>
+              </div>
+              <h1 id="card-text" class="card-text"></h1>
+            </article>
+          </div>
         </div>
 
         <div id="interaction-area" class="interaction-area">
@@ -186,6 +190,18 @@
           <div class="stat-box">
             <span id="stat-reflections-done" class="stat-value">0</span>
             <span class="stat-label">Reflexionen</span>
+          </div>
+        </div>
+        <div class="progress-reset-row">
+          <button type="button" id="reset-progress-btn" class="secondary-btn secondary-btn-compact">
+            Fortschritt zurücksetzen
+          </button>
+          <div id="reset-confirm-box" class="reset-confirm-box" hidden>
+            <span class="reset-confirm-text">Verlauf und erledigte Challenges wirklich zurücksetzen? (Deine Karten bleiben erhalten.)</span>
+            <div class="reset-confirm-actions">
+              <button type="button" id="cancel-reset-btn" class="secondary-btn secondary-btn-compact">Abbrechen</button>
+              <button type="button" id="confirm-reset-btn" class="secondary-btn secondary-btn-compact secondary-btn-emphasis">Ja, zurücksetzen</button>
+            </div>
           </div>
         </div>
       </section>
