@@ -936,10 +936,13 @@
       })
     );
     state.rhythmStep = "challenge";
+    pickNextReflection(false);
     saveState();
     resetConfirmBox.hidden = true;
     resetProgressBtn.hidden = false;
     renderProgressPanel();
+    progressCaptionEl.textContent =
+      "Fortschritt und alle gemachten Karten wurden vollständig zurückgesetzt.";
     renderMainCard(false);
     renderManagerList();
   }
