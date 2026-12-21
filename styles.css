@@ -304,22 +304,33 @@ select:focus-visible {
 
 .card-stack-inner {
   position: relative;
-  padding-bottom: 10px;
+  padding-bottom: 14px;
 }
 
 .card-stack-back {
   position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: 0;
-  height: 44px;
+  inset: 0 0 14px 0;
   background-color: var(--surface-back);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
+  box-shadow: 0 2px 8px rgba(26, 25, 23, 0.04);
   z-index: 0;
-  transform-origin: center bottom;
-  transform: scale(0.96);
-  transition: transform 320ms var(--ease-spring), opacity 220ms var(--ease);
+  pointer-events: none;
+  transform-origin: center center;
+  transform: translateY(12px) scale(0.95);
+  opacity: 0.88;
+  transition: transform 320ms var(--ease-spring), opacity 240ms var(--ease), background-color var(--transition);
+}
+
+.card-stack-back.is-dragging {
+  transition: none;
+}
+
+.card-stack-back.is-promoting {
+  transform: translateY(0) scale(1);
+  opacity: 1;
+  background-color: var(--surface);
+  transition: transform 280ms var(--ease), opacity 220ms var(--ease), background-color 240ms var(--ease);
 }
 
 .swipe-badge {
@@ -386,24 +397,21 @@ select:focus-visible {
 }
 
 .card.is-entering {
-  animation: cardEnter 380ms var(--ease-spring) both;
+  animation: cardTextFade 240ms var(--ease) both;
+}
+
+.card.is-undo-entering {
+  animation: cardEnter 360ms var(--ease-spring) both;
 }
 
 .card.is-transitioning {
   opacity: 0;
-  transform: translateY(10px) scale(0.97, 1.02);
+  transform: translateY(8px) scale(0.98);
 }
 
-.card.fly-right {
-  opacity: 0;
-  transform: translateX(120%) translateY(26px) rotate(24deg) scale(1.02, 0.97);
-  transition: transform 300ms var(--ease), opacity 260ms var(--ease);
-}
-
-.card.fly-left {
-  opacity: 0;
-  transform: translateX(-120%) translateY(26px) rotate(-24deg) scale(1.02, 0.97);
-  transition: transform 300ms var(--ease), opacity 260ms var(--ease);
+.card.is-flying {
+  pointer-events: none;
+  transition: transform 290ms cubic-bezier(0.22, 0.9, 0.36, 1), opacity 250ms ease;
 }
 
 .card-header-row {
@@ -588,6 +596,47 @@ select:focus-visible {
   font-size: 0.74rem;
   color: var(--text-muted);
   text-align: right;
+}
+
+/* 5s Undo Bar */
+.undo-bar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  margin: 0 auto;
+  padding: 0.42rem 0.55rem 0.42rem 0.95rem;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-btn);
+  animation: noteReveal 260ms var(--ease-spring) both;
+}
+
+.undo-text {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.undo-btn {
+  background-color: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-pill);
+  padding: 0.25rem 0.75rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--accent);
+  transition: transform 220ms var(--ease-spring), background-color var(--transition);
+}
+
+.undo-btn:hover {
+  background-color: var(--accent);
+  color: var(--accent-text);
+  transform: translateY(-1px);
+}
+
+.undo-btn:active {
+  transform: translateY(1px) scale(0.96);
 }
 
 /* Subtle Swipe Cue */
@@ -1135,6 +1184,15 @@ select:focus-visible {
 }
 
 /* Organic Squash & Stretch Animations */
+@keyframes cardTextFade {
+  0% {
+    opacity: 0.35;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
 @keyframes cardEnter {
   0% {
     opacity: 0;

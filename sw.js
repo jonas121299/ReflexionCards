@@ -1,10 +1,10 @@
-const CACHE_NAME = "impulskarten-shell-v8";
+const CACHE_NAME = "impulskarten-shell-v9";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./styles.css?v=8",
-  "./cards.js?v=8",
-  "./app.js?v=8",
+  "./styles.css?v=9",
+  "./cards.js?v=9",
+  "./app.js?v=9",
   "./manifest.webmanifest",
   "./icons/icon.svg",
   "./icons/icon-192.png",

@@ -5,7 +5,10 @@
   const THEME_KEY = "impulskarten_theme";
   const SYNC_HASH_PREFIX = "#sync=";
   const MAX_SYNC_URL_LENGTH = 8000;
-  const SWIPE_THRESHOLD = 90;
+  const SWIPE_THRESHOLD = 85;
+  const FLICK_MIN_DISTANCE = 42;
+  const FLICK_MIN_VELOCITY = 0.45;
+  const UNDO_TIMEOUT_MS = 5000;
 
   const THEME_COLORS = {
     light: "#f5f3ee",
@@ -38,6 +41,8 @@
   let noteFeedbackTimer = null;
   let pendingSyncState = null;
   let isAnimatingSwipe = false;
+  let lastUndoSnapshot = null;
+  let undoTimer = null;
 
   // DOM elements
   const themeColorMeta = document.getElementById("theme-color-meta");
@@ -72,6 +77,9 @@
   const cardNoteInput = document.getElementById("card-note");
   const noteFeedbackEl = document.getElementById("note-feedback");
 
+  const undoBar = document.getElementById("undo-bar");
+  const undoTextEl = document.getElementById("undo-text");
+  const undoBtn = document.getElementById("undo-btn");
   const swipeCueLeft = document.getElementById("swipe-cue-left");
   const swipeCueRight = document.getElementById("swipe-cue-right");
   const deckCompleteArea = document.getElementById("deck-complete-area");
@@ -679,21 +687,60 @@
     }
   }
 
-  function triggerCardEnterAnimation() {
-    cardDisplay.classList.remove("is-entering");
-    // Force reflow so the squash-and-stretch entrance replays smoothly
+  function triggerCardEnterAnimation(mode) {
+    cardDisplay.classList.remove("is-entering", "is-undo-entering");
     void cardDisplay.offsetWidth;
-    cardDisplay.classList.add("is-entering");
+    cardDisplay.classList.add(mode === "undo" ? "is-undo-entering" : "is-entering");
   }
 
-  // Crucial: remove .is-entering when animation finishes so forwards fill never blocks swipe transforms
+  // Crucial: remove enter classes when animation finishes so forwards fill never blocks swipe transforms
   cardDisplay.addEventListener("animationend", function (event) {
-    if (event.animationName === "cardEnter") {
-      cardDisplay.classList.remove("is-entering");
+    if (event.animationName === "cardTextFade" || event.animationName === "cardEnter") {
+      cardDisplay.classList.remove("is-entering", "is-undo-entering");
     }
   });
 
-  function renderMainCard(animate) {
+  function triggerHaptic(ms) {
+    if (navigator && typeof navigator.vibrate === "function") {
+      try {
+        navigator.vibrate(ms);
+      } catch (err) {
+        // Ignore unsupported environments
+      }
+    }
+  }
+
+  function showUndoBar(message, snapshot) {
+    lastUndoSnapshot = snapshot;
+    undoTextEl.textContent = message;
+    undoBar.hidden = false;
+    window.clearTimeout(undoTimer);
+    undoTimer = window.setTimeout(function () {
+      hideUndoBar();
+    }, UNDO_TIMEOUT_MS);
+  }
+
+  function hideUndoBar() {
+    window.clearTimeout(undoTimer);
+    undoTimer = null;
+    lastUndoSnapshot = null;
+    undoBar.hidden = true;
+  }
+
+  function performUndo() {
+    if (!lastUndoSnapshot) {
+      return;
+    }
+    state = JSON.parse(JSON.stringify(lastUndoSnapshot.state));
+    activeMode = lastUndoSnapshot.activeMode;
+    saveState();
+    hideUndoBar();
+    setActiveMode(activeMode, false);
+    renderMainCard(false, "undo");
+    renderManagerList();
+  }
+
+  function renderMainCard(animate, enterMode) {
     const categoryToShow = getActiveCategoryToShow();
     const card = getActiveCard();
     const totalChallenges = getCardsByCategory("challenge").length;
@@ -701,15 +748,17 @@
     const update = function () {
       // Reset any swipe transforms
       cardDisplay.style.transform = "";
+      cardDisplay.style.opacity = "";
       cardDisplay.classList.remove(
-        "fly-left",
-        "fly-right",
+        "is-flying",
         "is-dragging",
         "is-tilting-left",
         "is-tilting-right"
       );
       if (cardStackBack) {
         cardStackBack.style.transform = "";
+        cardStackBack.style.opacity = "";
+        cardStackBack.classList.remove("is-dragging", "is-promoting");
       }
       swipeBadgeLeft.style.opacity = "0";
       swipeBadgeLeft.style.transform = "scale(0.92)";
@@ -719,6 +768,9 @@
       // Empty or completed challenge deck state
       if (!card) {
         cardDisplay.classList.remove("is-swipeable");
+        if (cardStackBack) {
+          cardStackBack.hidden = true;
+        }
         interactionArea.hidden = true;
         cardTextEl.classList.add("card-empty");
         cardStepHintEl.textContent = "";
@@ -741,6 +793,9 @@
 
       deckCompleteArea.hidden = true;
       interactionArea.hidden = false;
+      if (cardStackBack) {
+        cardStackBack.hidden = false;
+      }
       cardDisplay.classList.add("is-swipeable");
       cardTextEl.classList.remove("card-empty");
 
@@ -788,7 +843,7 @@
 
     if (!animate) {
       update();
-      triggerCardEnterAnimation();
+      triggerCardEnterAnimation(enterMode);
       return;
     }
 
@@ -796,7 +851,7 @@
     window.setTimeout(function () {
       update();
       cardDisplay.classList.remove("is-transitioning");
-      triggerCardEnterAnimation();
+      triggerCardEnterAnimation(enterMode);
     }, 150);
   }
 
@@ -896,29 +951,58 @@
   }
 
   function animateCardAction(direction) {
-    if (isAnimatingSwipe || !getActiveCard()) {
+    const activeCard = getActiveCard();
+    if (isAnimatingSwipe || !activeCard) {
       return;
     }
     isAnimatingSwipe = true;
-    cardDisplay.classList.remove("is-entering", "is-dragging");
+    const undoSnapshot = {
+      state: JSON.parse(JSON.stringify(state)),
+      activeMode: activeMode
+    };
+    const undoMessage =
+      direction === "right"
+        ? activeCard.category === "challenge"
+          ? "Als gemacht gespeichert"
+          : "Reflexion gespeichert"
+        : activeCard.category === "challenge"
+          ? "Zurück in den Stapel gelegt"
+          : "Nächste Frage gewählt";
 
-    // Trigger fly-out on next frame so transition animates smoothly from current position
+    triggerHaptic(12);
+    cardDisplay.classList.remove("is-entering", "is-undo-entering", "is-dragging");
+    if (cardStackBack) {
+      cardStackBack.classList.remove("is-dragging");
+    }
+
+    // Continue smoothly from current dragged transform out past the viewport edge
     window.requestAnimationFrame(function () {
-      cardDisplay.style.transform = "";
+      const flyDistance = Math.max(window.innerWidth * 0.72, 420);
+      const sign = direction === "right" ? 1 : -1;
+
+      cardDisplay.classList.add("is-flying");
+      cardDisplay.style.transform =
+        "translateX(" +
+        Math.round(sign * flyDistance) +
+        "px) translateY(32px) rotate(" +
+        sign * 26 +
+        "deg) scale(1.02, 0.97)";
+      cardDisplay.style.opacity = "0";
+
       if (direction === "right") {
         swipeBadgeRight.style.opacity = "1";
         swipeBadgeRight.style.transform = "scale(1)";
         swipeBadgeLeft.style.opacity = "0";
-        cardDisplay.classList.add("fly-right");
       } else {
         swipeBadgeLeft.style.opacity = "1";
         swipeBadgeLeft.style.transform = "scale(1)";
         swipeBadgeRight.style.opacity = "0";
-        cardDisplay.classList.add("fly-left");
       }
 
       if (cardStackBack) {
-        cardStackBack.style.transform = "translateY(-8px) scale(1)";
+        cardStackBack.style.transform = "";
+        cardStackBack.style.opacity = "";
+        cardStackBack.classList.add("is-promoting");
       }
 
       window.setTimeout(function () {
@@ -927,8 +1011,9 @@
         } else {
           skipCurrentCard();
         }
+        showUndoBar(undoMessage, undoSnapshot);
         isAnimatingSwipe = false;
-      }, 290);
+      }, 280);
     });
   }
 
@@ -965,12 +1050,17 @@
     renderMainCard(true);
   }
 
-  // Pointer / Touch Swipe Handler
+  // Pointer / Touch Swipe Handler (with Flick velocity + full back-card promotion)
   function initSwipeGestures() {
     let startX = 0;
     let startY = 0;
+    let startTime = 0;
+    let lastX = 0;
+    let lastTime = 0;
+    let velocityX = 0;
     let currentX = 0;
     let dragging = false;
+    let crossedThreshold = false;
     let axisLocked = null; // "x" | "y" | null
     let pointerId = null;
 
@@ -987,11 +1077,16 @@
 
       startX = event.clientX;
       startY = event.clientY;
+      startTime = performance.now();
+      lastX = startX;
+      lastTime = startTime;
+      velocityX = 0;
       currentX = 0;
       dragging = true;
+      crossedThreshold = false;
       axisLocked = null;
       pointerId = event.pointerId;
-      cardDisplay.classList.remove("is-entering");
+      cardDisplay.classList.remove("is-entering", "is-undo-entering");
       cardDisplay.setPointerCapture(pointerId);
     });
 
@@ -999,6 +1094,7 @@
       if (!dragging || event.pointerId !== pointerId) {
         return;
       }
+      const now = performance.now();
       const dx = event.clientX - startX;
       const dy = event.clientY - startY;
 
@@ -1012,10 +1108,26 @@
           return;
         }
         cardDisplay.classList.add("is-dragging");
+        if (cardStackBack) {
+          cardStackBack.classList.add("is-dragging");
+        }
       }
+
+      const dt = Math.max(1, now - lastTime);
+      velocityX = (event.clientX - lastX) / dt;
+      lastX = event.clientX;
+      lastTime = now;
 
       currentX = dx;
       const ratio = Math.min(1, Math.abs(dx) / SWIPE_THRESHOLD);
+
+      if (ratio >= 1 && !crossedThreshold) {
+        crossedThreshold = true;
+        triggerHaptic(8);
+      } else if (ratio < 0.85 && crossedThreshold) {
+        crossedThreshold = false;
+      }
+
       // Tinder-style pendulum tilt pivoting from bottom center
       const rotation = Math.max(-22, Math.min(22, dx * 0.12));
       const arcY = Math.min(18, Math.abs(dx) * 0.06);
@@ -1035,23 +1147,31 @@
         ")";
 
       if (cardStackBack) {
-        const liftY = -ratio * 8;
-        const backScale = 0.96 + ratio * 0.04;
+        const liftY = 12 * (1 - ratio);
+        const backScale = 0.95 + ratio * 0.05;
+        const backOpacity = 0.88 + ratio * 0.12;
         cardStackBack.style.transform =
-          "translateY(" + liftY.toFixed(1) + "px) scale(" + backScale.toFixed(3) + ")";
+          "translateY(" +
+          liftY.toFixed(1) +
+          "px) scale(" +
+          backScale.toFixed(3) +
+          ")";
+        cardStackBack.style.opacity = backOpacity.toFixed(3);
       }
 
       if (dx > 16) {
         cardDisplay.classList.add("is-tilting-right");
         cardDisplay.classList.remove("is-tilting-left");
         swipeBadgeRight.style.opacity = String(ratio);
-        swipeBadgeRight.style.transform = "scale(" + (0.92 + ratio * 0.08).toFixed(3) + ")";
+        swipeBadgeRight.style.transform =
+          "scale(" + (0.92 + ratio * 0.08).toFixed(3) + ")";
         swipeBadgeLeft.style.opacity = "0";
       } else if (dx < -16) {
         cardDisplay.classList.add("is-tilting-left");
         cardDisplay.classList.remove("is-tilting-right");
         swipeBadgeLeft.style.opacity = String(ratio);
-        swipeBadgeLeft.style.transform = "scale(" + (0.92 + ratio * 0.08).toFixed(3) + ")";
+        swipeBadgeLeft.style.transform =
+          "scale(" + (0.92 + ratio * 0.08).toFixed(3) + ")";
         swipeBadgeRight.style.opacity = "0";
       } else {
         cardDisplay.classList.remove("is-tilting-left", "is-tilting-right");
@@ -1075,15 +1195,31 @@
         return;
       }
 
-      if (currentX >= SWIPE_THRESHOLD) {
+      const elapsed = Math.max(1, performance.now() - startTime);
+      const avgVelocity = currentX / elapsed;
+      const effectiveVelocity =
+        Math.abs(velocityX) > Math.abs(avgVelocity) ? velocityX : avgVelocity;
+
+      const isFlickRight =
+        currentX >= FLICK_MIN_DISTANCE && effectiveVelocity >= FLICK_MIN_VELOCITY;
+      const isFlickLeft =
+        currentX <= -FLICK_MIN_DISTANCE && effectiveVelocity <= -FLICK_MIN_VELOCITY;
+
+      if (currentX >= SWIPE_THRESHOLD || isFlickRight) {
         animateCardAction("right");
-      } else if (currentX <= -SWIPE_THRESHOLD) {
+      } else if (currentX <= -SWIPE_THRESHOLD || isFlickLeft) {
         animateCardAction("left");
       } else {
-        cardDisplay.classList.remove("is-dragging", "is-tilting-left", "is-tilting-right");
+        cardDisplay.classList.remove(
+          "is-dragging",
+          "is-tilting-left",
+          "is-tilting-right"
+        );
         cardDisplay.style.transform = "";
         if (cardStackBack) {
+          cardStackBack.classList.remove("is-dragging");
           cardStackBack.style.transform = "";
+          cardStackBack.style.opacity = "";
         }
         swipeBadgeLeft.style.opacity = "0";
         swipeBadgeRight.style.opacity = "0";
@@ -1805,6 +1941,7 @@
   });
 
   restartChallengesBtn.addEventListener("click", restartChallengeRound);
+  undoBtn.addEventListener("click", performUndo);
 
   openProgressBtn.addEventListener("click", openProgress);
   closeProgressBtn.addEventListener("click", closeProgress);

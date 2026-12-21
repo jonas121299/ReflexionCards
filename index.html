@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=8">
+  <link rel="stylesheet" href="styles.css?v=9">
 </head>
 <body>
   <div class="app">
@@ -119,7 +119,12 @@
             </div>
           </div>
 
-          <!-- Dezenter Swipe-Hinweis -->
+          <!-- Dezenter Swipe-Hinweis & 5s-Rückgängig-Zeile -->
+          <div id="undo-bar" class="undo-bar" hidden>
+            <span id="undo-text" class="undo-text"></span>
+            <button type="button" id="undo-btn" class="undo-btn">Rückgängig</button>
+          </div>
+
           <div id="swipe-cue" class="swipe-cue" aria-hidden="true">
             <span class="swipe-cue-item">
               <svg class="cue-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -302,7 +307,7 @@
     </div>
   </div>
 
-  <script src="cards.js?v=8"></script>
-  <script src="app.js?v=8"></script>
+  <script src="cards.js?v=9"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>
