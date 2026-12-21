@@ -701,7 +701,13 @@
     const update = function () {
       // Reset any swipe transforms
       cardDisplay.style.transform = "";
-      cardDisplay.classList.remove("fly-left", "fly-right", "is-dragging");
+      cardDisplay.classList.remove(
+        "fly-left",
+        "fly-right",
+        "is-dragging",
+        "is-tilting-left",
+        "is-tilting-right"
+      );
       if (cardStackBack) {
         cardStackBack.style.transform = "";
       }
@@ -912,7 +918,7 @@
       }
 
       if (cardStackBack) {
-        cardStackBack.style.transform = "translateY(-8px) scale(1.03)";
+        cardStackBack.style.transform = "translateY(-8px) scale(1)";
       }
 
       window.setTimeout(function () {
@@ -922,7 +928,7 @@
           skipCurrentCard();
         }
         isAnimatingSwipe = false;
-      }, 240);
+      }, 290);
     });
   }
 
@@ -1010,14 +1016,18 @@
 
       currentX = dx;
       const ratio = Math.min(1, Math.abs(dx) / SWIPE_THRESHOLD);
-      const rotation = Math.max(-10, Math.min(10, dx * 0.045));
-      const stretchX = 1 + ratio * 0.02;
-      const squashY = 1 - ratio * 0.018;
+      // Tinder-style pendulum tilt pivoting from bottom center
+      const rotation = Math.max(-22, Math.min(22, dx * 0.12));
+      const arcY = Math.min(18, Math.abs(dx) * 0.06);
+      const stretchX = 1 + ratio * 0.018;
+      const squashY = 1 - ratio * 0.015;
       cardDisplay.style.transform =
         "translateX(" +
         dx +
+        "px) translateY(" +
+        arcY.toFixed(1) +
         "px) rotate(" +
-        rotation +
+        rotation.toFixed(2) +
         "deg) scale(" +
         stretchX.toFixed(3) +
         ", " +
@@ -1025,21 +1035,26 @@
         ")";
 
       if (cardStackBack) {
-        const liftY = -ratio * 6;
-        const backScale = 1 + ratio * 0.025;
+        const liftY = -ratio * 8;
+        const backScale = 0.96 + ratio * 0.04;
         cardStackBack.style.transform =
           "translateY(" + liftY.toFixed(1) + "px) scale(" + backScale.toFixed(3) + ")";
       }
 
       if (dx > 16) {
+        cardDisplay.classList.add("is-tilting-right");
+        cardDisplay.classList.remove("is-tilting-left");
         swipeBadgeRight.style.opacity = String(ratio);
         swipeBadgeRight.style.transform = "scale(" + (0.92 + ratio * 0.08).toFixed(3) + ")";
         swipeBadgeLeft.style.opacity = "0";
       } else if (dx < -16) {
+        cardDisplay.classList.add("is-tilting-left");
+        cardDisplay.classList.remove("is-tilting-right");
         swipeBadgeLeft.style.opacity = String(ratio);
         swipeBadgeLeft.style.transform = "scale(" + (0.92 + ratio * 0.08).toFixed(3) + ")";
         swipeBadgeRight.style.opacity = "0";
       } else {
+        cardDisplay.classList.remove("is-tilting-left", "is-tilting-right");
         swipeBadgeLeft.style.opacity = "0";
         swipeBadgeRight.style.opacity = "0";
       }
@@ -1065,7 +1080,7 @@
       } else if (currentX <= -SWIPE_THRESHOLD) {
         animateCardAction("left");
       } else {
-        cardDisplay.classList.remove("is-dragging");
+        cardDisplay.classList.remove("is-dragging", "is-tilting-left", "is-tilting-right");
         cardDisplay.style.transform = "";
         if (cardStackBack) {
           cardStackBack.style.transform = "";

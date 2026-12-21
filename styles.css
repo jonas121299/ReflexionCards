@@ -318,7 +318,8 @@ select:focus-visible {
   border-radius: var(--radius-md);
   z-index: 0;
   transform-origin: center bottom;
-  transition: transform 260ms var(--ease-spring), opacity 220ms var(--ease);
+  transform: scale(0.96);
+  transition: transform 320ms var(--ease-spring), opacity 220ms var(--ease);
 }
 
 .swipe-badge {
@@ -362,8 +363,9 @@ select:focus-visible {
   gap: 1.35rem;
   user-select: none;
   touch-action: pan-y;
+  transform-origin: 50% 92%;
   will-change: transform, opacity;
-  transition: transform 320ms var(--ease-spring), opacity 220ms var(--ease), background-color var(--transition), border-color var(--transition);
+  transition: transform 380ms var(--ease-spring), opacity 240ms var(--ease), background-color var(--transition), border-color 180ms ease;
 }
 
 .card.is-swipeable {
@@ -372,7 +374,15 @@ select:focus-visible {
 
 .card.is-dragging {
   cursor: grabbing;
-  transition: none;
+  transition: border-color 120ms ease;
+}
+
+.card.is-tilting-right {
+  border-color: var(--success-border);
+}
+
+.card.is-tilting-left {
+  border-color: var(--border-strong);
 }
 
 .card.is-entering {
@@ -386,14 +396,14 @@ select:focus-visible {
 
 .card.fly-right {
   opacity: 0;
-  transform: translateX(180px) rotate(6deg) scale(1.04, 0.95);
-  transition: transform 240ms var(--ease), opacity 220ms var(--ease);
+  transform: translateX(120%) translateY(26px) rotate(24deg) scale(1.02, 0.97);
+  transition: transform 300ms var(--ease), opacity 260ms var(--ease);
 }
 
 .card.fly-left {
   opacity: 0;
-  transform: translateX(-180px) rotate(-6deg) scale(1.04, 0.95);
-  transition: transform 240ms var(--ease), opacity 220ms var(--ease);
+  transform: translateX(-120%) translateY(26px) rotate(-24deg) scale(1.02, 0.97);
+  transition: transform 300ms var(--ease), opacity 260ms var(--ease);
 }
 
 .card-header-row {
