@@ -1,15 +1,15 @@
-const CACHE_NAME = "impulskarten-shell-v14";
+const CACHE_NAME = "impulskarten-shell-v15";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./styles.css?v=14",
-  "./cards.js?v=14",
-  "./app.js?v=14",
+  "./styles.css?v=15",
+  "./cards.js?v=15",
+  "./app.js?v=15",
   "./manifest.webmanifest",
-  "./icons/icon.svg",
+  "./icons/icon.svg?v=15",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
-  "./icons/apple-touch-icon.png"
+  "./icons/apple-touch-icon.png?v=15"
 ];
 
 const NAV_TIMEOUT_MS = 2500;
