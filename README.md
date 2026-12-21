@@ -12,7 +12,7 @@ Minimalistische, lokal laufende Web-App (HTML, CSS, Vanilla JavaScript) für All
   - Reflexionsfragen laufen als wiederholbare Shuffle-Queue einmal komplett durch, bevor neu gemischt wird.
 - **Eigene Einschätzung & Notizen:** Vor dem Abschließen einer Challenge lässt sich optional einschätzen, wie fordernd sie war (**Leicht**, **Angemessen**, **Fordernd**). Jede Karte bietet ein ausklappbares Notizfeld (z. B. für eine kurze Wenn-Dann-Planung) mit automatischer lokaler Speicherung und Multi-Tab-Abgleich.
 - **Fortschritt-Übersicht:** Zeigt den aktuellen Stand der gemeisterten Challenges, absolvierte fordernde Aufgaben, Reflexionen sowie den filterbaren Verlauf (**Alle**, **Challenges**, **Reflexionen**, **Fordernd**, **Mit Notiz**). Der Fortschritt lässt sich bei Bedarf vollständig zurücksetzen (eigene Karten bleiben erhalten).
-- **73 bodenständige Startkarten:** 48 alltagsnahe soziale Challenges (gestuft in leicht, angemessen und fordernd) und 25 ruhige Abend-Reflexionen in `cards.js` – sachlich formuliert, ohne Floskeln.
+- **120 bodenständige Startkarten (Quartals-Set):** 90 alltagsnahe soziale Challenges (aufgebaut auf Forschung zu Charisma/Präsenz, offenen Alltagskontakten, Beziehungsaufbau und lockerem Kennenlernen; gestuft in 30 leicht, 35 angemessen, 25 fordernd) und 30 ruhige Abend-Reflexionen in `cards.js` – sachlich formuliert, ohne Floskeln.
 - **Kartenverwaltung:** Eigene Karten anlegen, gezielt anzeigen oder mit 2-Klick-Bestätigung löschen.
 - **Design & Farbschema:** Ruhige, papiernahe Oberfläche mit Serifenschrift und WCAG-AA-Kontrasten. Folgt automatisch dem Hell-/Dunkel-Modus des Systems, respektiert reduzierte Bewegung (`prefers-reduced-motion`) und lässt sich manuell umschalten.
 
@@ -20,7 +20,7 @@ Minimalistische, lokal laufende Web-App (HTML, CSS, Vanilla JavaScript) für All
 
 - `index.html` – Hauptansicht, Swipe-Kartenstapel, Fortschritt- & Verwaltungs-Panel sowie Sync-Bestätigungsdialog
 - `styles.css` – Layout, Light-/Dark-Mode, Animationen und mobile Safe-Areas
-- `cards.js` – 73 Standardkarten (48 Alltags-Challenges mit `level`, 25 Abend-Reflexionen)
+- `cards.js` – 120 Standardkarten für ein Quartal (90 Alltags-Challenges mit `level`, 30 Abend-Reflexionen)
 - `app.js` – Karten- & Rhythmus-Logik, Swipe-Physik, `localStorage`-Speicherung, Fortschritt, 1-Klick-Sync-Link mit Merge-Logik und Service-Worker-Registrierung
 - `manifest.webmanifest` – PWA-Metadaten für die Installation auf dem Homescreen
 - `sw.js` – Service Worker für Offline-Betrieb (Cache-First für versionierte Assets, Network-First mit Timeout und Cache-Fallback für HTML)

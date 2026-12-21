@@ -1,5 +1,7 @@
 const DEFAULT_CARDS = [
-  // Alltags-Challenges – Leicht (1–18)
+  // =========================================================================
+  // Alltags-Challenges – Leicht (30 Karten: Wärme, Präsenz, Stimme & leichte Kontakte)
+  // =========================================================================
   {
     id: "challenge-1",
     category: "challenge",
@@ -108,8 +110,82 @@ const DEFAULT_CARDS = [
     level: "leicht",
     text: "Stelle in einem Gespräch eine offene Frage, die mit „Wie“ oder „Was“ beginnt, statt einer reinen Ja/Nein-Frage."
   },
+  {
+    id: "challenge-49",
+    category: "challenge",
+    level: "leicht",
+    text: "Mache vor einer Antwort im Gespräch heute ein- bis zweimal bewusst eine ruhige Pause von ein bis zwei Sekunden, statt sofort loszusprechen."
+  },
+  {
+    id: "challenge-50",
+    category: "challenge",
+    level: "leicht",
+    text: "Achte in einem Gespräch heute auf eine ruhige, offene Körperhaltung: Schultern locker, nicht hektisch nicken und die Stimme am Satzende ruhig absenken."
+  },
+  {
+    id: "challenge-51",
+    category: "challenge",
+    level: "leicht",
+    text: "Lächle heute beim Sprechen einer Begrüßung oder kurzen Frage ganz leicht – auch am Telefon – und beobachte, wie sich der Ton des Gesprächs verändert."
+  },
+  {
+    id: "challenge-52",
+    category: "challenge",
+    level: "leicht",
+    text: "Wenn du heute an jemandem vorbeigehst, der dir sympathisch auffällt, nimm kurz Blickkontakt auf und nicke oder lächle ruhig, ohne etwas zu erwarten."
+  },
+  {
+    id: "challenge-53",
+    category: "challenge",
+    level: "leicht",
+    text: "Höre in einem Gespräch heute zu, ohne im Kopf schon deine nächste Antwort vorzubereiten – bleibe mit der Aufmerksamkeit ganz bei den Worten des anderen."
+  },
+  {
+    id: "challenge-54",
+    category: "challenge",
+    level: "leicht",
+    text: "Lass beim Gehen durch die Stadt, im Büro oder beim Sport heute für eine Strecke Kopfhörer und Handy in der Tasche und nimm deine Umgebung bewusst wahr."
+  },
+  {
+    id: "challenge-55",
+    category: "challenge",
+    level: "leicht",
+    text: "Sprich heute in einem Gespräch bewusst etwas langsamer als sonst und lass kurze Pausen zwischen deinen Sätzen stehen."
+  },
+  {
+    id: "challenge-56",
+    category: "challenge",
+    level: "leicht",
+    text: "Merke dir heute bei einer Begegnung oder im Gespräch ein kleines Detail (z. B. ein Projekt, ein Hobby oder einen Plan), um beim nächsten Mal daran anknüpfen zu können."
+  },
+  {
+    id: "challenge-57",
+    category: "challenge",
+    level: "leicht",
+    text: "Beantworte ein „Wie geht’s?“ heute nicht nur mit „Gut“, sondern mit einem ehrlichen, konkreten Satz dazu, was deinen Tag gerade prägt."
+  },
+  {
+    id: "challenge-58",
+    category: "challenge",
+    level: "leicht",
+    text: "Richte beim Betreten eines Raums, Cafés oder Meetings den Blick zuerst kurz und offen in die Runde, statt direkt auf den Boden oder dein Handy zu schauen."
+  },
+  {
+    id: "challenge-59",
+    category: "challenge",
+    level: "leicht",
+    text: "Schick einer Person, an die du heute kurz gedacht hast, eine kurze, ehrliche Nachricht ohne besonderen Anlass."
+  },
+  {
+    id: "challenge-60",
+    category: "challenge",
+    level: "leicht",
+    text: "Wenn heute jemand etwas Positives oder Erfreuliches erzählt, bleibe 30 Sekunden länger bei seinem Thema und frag nach Details, statt nur kurz „Cool“ zu sagen."
+  },
 
-  // Alltags-Challenges – Angemessen (19–35)
+  // =========================================================================
+  // Alltags-Challenges – Angemessen (35 Karten: Follow-ups, Offenheit, Nähe & Routine)
+  // =========================================================================
   {
     id: "challenge-19",
     category: "challenge",
@@ -212,8 +288,118 @@ const DEFAULT_CARDS = [
     level: "angemessen",
     text: "Frage heute jemanden, was ihn gerade im Alltag oder Job etwas nervt, und hör erst ruhig zu und frag nach, statt sofort eine Lösung vorzuschlagen."
   },
+  {
+    id: "challenge-61",
+    category: "challenge",
+    level: "angemessen",
+    text: "Stelle in einem Gespräch nach der ersten Antwort bewusst eine zweite, vertiefende Nachfrage, statt sofort eine eigene Geschichte zu erzählen."
+  },
+  {
+    id: "challenge-62",
+    category: "challenge",
+    level: "angemessen",
+    text: "Wechsle im Smalltalk heute von „Wie war dein Tag?“ zu einer konkreteren Frage – etwa „Was war heute das Beste oder Überraschendste für dich?“."
+  },
+  {
+    id: "challenge-63",
+    category: "challenge",
+    level: "angemessen",
+    text: "Teile in einem Gespräch heute kurz etwas, wofür du dich wirklich begeisterst oder was dich gerade neugierig macht, ohne es herunterzuspielen."
+  },
+  {
+    id: "challenge-64",
+    category: "challenge",
+    level: "angemessen",
+    text: "Knüpfe bei einem bekannten Gesicht (im Büro, Kurs, Café oder Verein) an ein Detail aus einem früheren Gespräch an."
+  },
+  {
+    id: "challenge-65",
+    category: "challenge",
+    level: "angemessen",
+    text: "Mach heute jemandem im Alltag ein ehrliches, konkretes Kompliment zu seinem Stil, seiner Ausstrahlung oder seinem Auftreten – freundlich und ohne Hintergedanken."
+  },
+  {
+    id: "challenge-66",
+    category: "challenge",
+    level: "angemessen",
+    text: "Mache in einer Warteschlange, im Aufzug oder beim Warten eine kurze, lockere Bemerkung zur gemeinsamen Situation."
+  },
+  {
+    id: "challenge-67",
+    category: "challenge",
+    level: "angemessen",
+    text: "Erzähle in einer Runde eine kurze Begebenheit aus deiner Woche – mit einem klaren Anfang, einem Punkt und ohne dich dabei zu beeilen."
+  },
+  {
+    id: "challenge-68",
+    category: "challenge",
+    level: "angemessen",
+    text: "Lege für diese Woche einen festen Ort und eine feste Zeit fest (z. B. Sportkurs, Stammcafé, Verein oder Event), an dem du regelmäßig bekannte Gesichter wiedersiehst."
+  },
+  {
+    id: "challenge-69",
+    category: "challenge",
+    level: "angemessen",
+    text: "Lade jemanden aus deinem erweiterten Bekanntenkreis zu einer ganz normalen Alltagsaktivität ein – etwa einem Spaziergang, Mittagessen oder Sport."
+  },
+  {
+    id: "challenge-70",
+    category: "challenge",
+    level: "angemessen",
+    text: "Stelle in einem Gespräch mit einer Person, die du noch nicht so gut kennst, eine echte Neugier-Frage zu ihrer Geschichte – etwa „Wie bist du eigentlich dazu gekommen?“."
+  },
+  {
+    id: "challenge-71",
+    category: "challenge",
+    level: "angemessen",
+    text: "Gib nach einem Gespräch bewusst eine kleine Rückmeldung, was dir daran gefallen hat – etwa „War ein richtig angenehmer Austausch eben.“"
+  },
+  {
+    id: "challenge-72",
+    category: "challenge",
+    level: "angemessen",
+    text: "Stehe heute einmal bewusst zu einer kleinen Eigenheit oder Vorliebe von dir, statt dich im Gespräch glatt anzupassen."
+  },
+  {
+    id: "challenge-73",
+    category: "challenge",
+    level: "angemessen",
+    text: "Mache am Ende eines guten Gesprächs aus einem vagen „Man sieht sich“ einen konkreten nächsten Schritt mit Zeitvorschlag – und bleibe innerlich entspannt, falls es nicht passt."
+  },
+  {
+    id: "challenge-74",
+    category: "challenge",
+    level: "angemessen",
+    text: "Stelle zwei Menschen, die sich noch nicht kennen (z. B. im Job, beim Sport oder in einer Runde), locker einander vor und nenne dabei einen gemeinsamen Anknüpfungspunkt."
+  },
+  {
+    id: "challenge-75",
+    category: "challenge",
+    level: "angemessen",
+    text: "Frage jemanden im Café, Buchladen oder Geschäft nach einer persönlichen Empfehlung („Was nimmst du hier am liebsten?“) und bleibe für zwei Sätze im Austausch."
+  },
+  {
+    id: "challenge-76",
+    category: "challenge",
+    level: "angemessen",
+    text: "Reagiere auf einen kleinen eigenen Patzer oder ein Missgeschick heute mit ruhigem Humor statt mit Entschuldigungsspiralen."
+  },
+  {
+    id: "challenge-77",
+    category: "challenge",
+    level: "angemessen",
+    text: "Bleibe bei einem Gespräch, in dem die Chemie stimmt, heute bewusst ein paar Minuten länger stehen oder sitzen, statt aus Gewohnheit früh abzubrechen."
+  },
+  {
+    id: "challenge-78",
+    category: "challenge",
+    level: "angemessen",
+    text: "Wenn dir heute eine Person auffällt, die du sympathisch findest, halte den Blickkontakt eine halbe Sekunde länger als gewohnt und lächle warm."
+  },
 
-  // Alltags-Challenges – Fordernd (36–48)
+  // =========================================================================
+  // Alltags-Challenges – Fordernd (25 Karten: Zugehen, Tiefe, Flirten & Souveränität)
+  // =========================================================================
   {
     id: "challenge-36",
     category: "challenge",
@@ -292,8 +478,82 @@ const DEFAULT_CARDS = [
     level: "fordernd",
     text: "Gib jemandem im Job oder Alltag heute eine sachliche, konkrete Rückmeldung zu etwas, das aus deiner Sicht besser laufen könnte – ruhig und ohne es weichzuspülen."
   },
+  {
+    id: "challenge-79",
+    category: "challenge",
+    level: "fordernd",
+    text: "Mach heute einer fremden Person ein kurzes, ehrliches Kompliment (z. B. zu Jacke, Buch, Lächeln oder Musik) – freundlich, direkt und ohne Erwartungsdruck."
+  },
+  {
+    id: "challenge-80",
+    category: "challenge",
+    level: "fordernd",
+    text: "Sprich eine Person, die du attraktiv oder interessant findest, ganz locker über die gemeinsame Situation an – ohne einstudierten Spruch, einfach mit einer ehrlichen Beobachtung oder Frage."
+  },
+  {
+    id: "challenge-81",
+    category: "challenge",
+    level: "fordernd",
+    text: "Frage nach einem angenehmen Gespräch mit jemandem, den du gern wiedersehen möchtest, entspannt nach einem Kontaktweg oder schlage konkret einen Kaffee vor."
+  },
+  {
+    id: "challenge-82",
+    category: "challenge",
+    level: "fordernd",
+    text: "Geh heute oder diese Woche allein zu einer Veranstaltung, einem Kurs, einer Ausstellung oder einem offenen Treff und sprich dort mit mindestens zwei neuen Menschen."
+  },
+  {
+    id: "challenge-83",
+    category: "challenge",
+    level: "fordernd",
+    text: "Zeige in einem Gespräch mit jemandem, den du sympathisch findest, dein Interesse klar und ohne Spielchen – etwa mit „Ich unterhalte mich richtig gern mit dir.“"
+  },
+  {
+    id: "challenge-84",
+    category: "challenge",
+    level: "fordernd",
+    text: "Bring in ein Gespräch mit einer neueren Bekanntschaft heute bewusst eine Ebene mehr Tiefe ein – etwa mit einer Frage zu Werten, Plänen oder was der Person gerade wirklich wichtig ist."
+  },
+  {
+    id: "challenge-85",
+    category: "challenge",
+    level: "fordernd",
+    text: "Organisiere ein kleines Treffen (z. B. Abendessen, Sport, Bar oder Ausflug) mit zwei bis vier Leuten aus verschiedenen Kontexten, statt darauf zu warten, eingeladen zu werden."
+  },
+  {
+    id: "challenge-86",
+    category: "challenge",
+    level: "fordernd",
+    text: "Mach im Gespräch mit jemandem, der dir gefällt, ein leichtes, charmantes Neck-Kompliment oder greife einen spielerischen Faden auf, ohne dich zu verstellen."
+  },
+  {
+    id: "challenge-87",
+    category: "challenge",
+    level: "fordernd",
+    text: "Wenn ein Gesprächsversuch heute kurz angebunden bleibt oder jemand keine Zeit hat, verabschiede dich gelassen und freundlich – und nimm es bewusst nicht persönlich."
+  },
+  {
+    id: "challenge-88",
+    category: "challenge",
+    level: "fordernd",
+    text: "Sprich eine Person aus deinem Bekannten- oder Freundeskreis an, die du gern näher kennenlernen möchtest, und schlage ein Treffen zu zweit vor."
+  },
+  {
+    id: "challenge-89",
+    category: "challenge",
+    level: "fordernd",
+    text: "Stelle dich in einer neuen Runde oder beim Betreten einer Gruppe zuerst aktiv mit Namen vor und frage dein Gegenüber, woher es die Runde kennt."
+  },
+  {
+    id: "challenge-90",
+    category: "challenge",
+    level: "fordernd",
+    text: "Sprich heute eine Person, mit der du beim Dating, im Alltag oder im Freundeskreis in Kontakt bist, offen darauf an, ob ihr euch bald persönlich trefft, statt es im Chat verlaufen zu lassen."
+  },
 
-  // Abend-Reflexionen (1–25)
+  // =========================================================================
+  // Abend-Reflexionen (30 Karten: Präsenz, Liking Gap, Echtheit & Verbindung)
+  // =========================================================================
   {
     id: "reflection-1",
     category: "reflection",
@@ -418,5 +678,30 @@ const DEFAULT_CARDS = [
     id: "reflection-25",
     category: "reflection",
     text: "Was hast du heute durchgezogen, das du heute Abend ohne Einschränkung anerkennen kannst?"
+  },
+  {
+    id: "reflection-26",
+    category: "reflection",
+    text: "Wie hat dein Gegenüber heute bei einem Gespräch tatsächlich reagiert – und war die Reaktion wärmer, als du es vorher oder im Nachhinein kritisch eingeschätzt hast?"
+  },
+  {
+    id: "reflection-27",
+    category: "reflection",
+    text: "In welchem Moment heute hast du etwas Echtes von dir gezeigt, statt zu überlegen, wie du wirkst?"
+  },
+  {
+    id: "reflection-28",
+    category: "reflection",
+    text: "Welche Frage oder Nachfrage hat heute ein Gespräch spürbar lockerer oder persönlicher gemacht?"
+  },
+  {
+    id: "reflection-29",
+    category: "reflection",
+    text: "Wem hast du heute echte Aufmerksamkeit oder Wertschätzung geschenkt – und wie hat sich das für dich angefühlt?"
+  },
+  {
+    id: "reflection-30",
+    category: "reflection",
+    text: "Wo hast du heute gemerkt, dass dir der Umgang mit Menschen ein kleines Stück leichter und selbstverständlicher fällt als früher?"
   }
 ];
