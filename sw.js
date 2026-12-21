@@ -1,10 +1,10 @@
-const CACHE_NAME = "impulskarten-shell-v9";
+const CACHE_NAME = "impulskarten-shell-v10";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./styles.css?v=9",
-  "./cards.js?v=9",
-  "./app.js?v=9",
+  "./styles.css?v=10",
+  "./cards.js?v=10",
+  "./app.js?v=10",
   "./manifest.webmanifest",
   "./icons/icon.svg",
   "./icons/icon-192.png",
@@ -12,65 +12,51 @@ const APP_SHELL = [
   "./icons/apple-touch-icon.png"
 ];
 
-self.addEventListener("install", function (event) {
+self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then(function (cache) {
-      return cache.addAll(APP_SHELL);
-    })
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL))
   );
   self.skipWaiting();
 });
 
-self.addEventListener("activate", function (event) {
+self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then(function (keys) {
-      return Promise.all(
+    caches.keys().then((keys) =>
+      Promise.all(
         keys
-          .filter(function (key) {
-            return key !== CACHE_NAME;
-          })
-          .map(function (key) {
-            return caches.delete(key);
-          })
-      );
-    })
+          .filter((key) => key !== CACHE_NAME)
+          .map((key) => caches.delete(key))
+      )
+    )
   );
   self.clients.claim();
 });
 
-self.addEventListener("fetch", function (event) {
-  const request = event.request;
-  if (request.method !== "GET") {
-    return;
-  }
+self.addEventListener("fetch", (event) => {
+  const { request } = event;
+  if (request.method !== "GET") return;
 
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) {
-    return;
-  }
+  if (url.origin !== self.location.origin) return;
 
-  // Network-first with offline cache fallback so updates arrive cleanly when online
+  // Network-first bypassing stale HTTP cache so deployed updates arrive immediately when online
   event.respondWith(
-    fetch(request)
-      .then(function (response) {
+    fetch(request, { cache: "no-cache" })
+      .then((response) => {
         if (response && response.ok) {
           const clone = response.clone();
-          caches.open(CACHE_NAME).then(function (cache) {
-            cache.put(request, clone);
-          });
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
         }
         return response;
       })
-      .catch(function () {
-        return caches.match(request).then(function (cached) {
-          if (cached) {
-            return cached;
-          }
+      .catch(() =>
+        caches.match(request).then((cached) => {
+          if (cached) return cached;
           if (request.mode === "navigate") {
             return caches.match("./index.html");
           }
           return Response.error();
-        });
-      })
+        })
+      )
   );
 });

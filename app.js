@@ -1,14 +1,22 @@
 (function () {
   "use strict";
 
-  const STORAGE_KEY = "impulskarten_state_v1";
-  const THEME_KEY = "impulskarten_theme";
-  const SYNC_HASH_PREFIX = "#sync=";
-  const MAX_SYNC_URL_LENGTH = 8000;
-  const SWIPE_THRESHOLD = 85;
-  const FLICK_MIN_DISTANCE = 42;
-  const FLICK_MIN_VELOCITY = 0.45;
-  const UNDO_TIMEOUT_MS = 5000;
+  // =========================================================================
+  // 1. Constants & Configuration
+  // =========================================================================
+  const CONFIG = {
+    STORAGE_KEY: "impulskarten_state_v1",
+    THEME_KEY: "impulskarten_theme",
+    SYNC_HASH_PREFIX: "#sync=",
+    MAX_SYNC_URL_LENGTH: 8000,
+    MAX_IMPORT_BYTES: 2 * 1024 * 1024, // 2 MB guard
+    MAX_HISTORY_ITEMS: 300,
+    SWIPE_THRESHOLD: 85,
+    FLICK_MIN_DISTANCE: 42,
+    FLICK_MIN_VELOCITY: 0.45,
+    UNDO_TIMEOUT_MS: 5000,
+    DEFAULT_TIMESTAMP: "1970-01-01T00:00:00.000Z"
+  };
 
   const THEME_COLORS = {
     light: "#f5f3ee",
@@ -26,381 +34,167 @@
     fordernd: "Fordernd"
   };
 
-  function normalizeDifficulty(value) {
-    if (value === "mittel") {
-      return "angemessen";
-    }
-    if (value && Object.prototype.hasOwnProperty.call(DIFFICULTY_LABELS, value)) {
-      return value;
-    }
-    return null;
-  }
-
-  let state = loadState();
-  let activeMode = "rhythm"; // "rhythm" | "challenge" | "reflection"
-  let noteFeedbackTimer = null;
-  let pendingSyncState = null;
-  let isAnimatingSwipe = false;
-  let lastUndoSnapshot = null;
-  let undoTimer = null;
-
-  // DOM elements
-  const themeColorMeta = document.getElementById("theme-color-meta");
-  const filterButtons = document.querySelectorAll(".filter-btn");
-  const themeToggleBtn = document.getElementById("theme-toggle-btn");
-  const iconMoon = document.getElementById("icon-moon");
-  const iconSun = document.getElementById("icon-sun");
-  const openProgressBtn = document.getElementById("open-progress-btn");
-  const closeProgressBtn = document.getElementById("close-progress-btn");
-  const progressBackdrop = document.getElementById("progress-backdrop");
-  const progressPanel = document.getElementById("progress-panel");
-
-  const openManagerBtn = document.getElementById("open-manager-btn");
-  const closeManagerBtn = document.getElementById("close-manager-btn");
-  const managerBackdrop = document.getElementById("manager-backdrop");
-  const managerPanel = document.getElementById("manager-panel");
-
-  const cardStackBack = document.querySelector(".card-stack-back");
-  const swipeBadgeLeft = document.getElementById("swipe-badge-left");
-  const swipeBadgeRight = document.getElementById("swipe-badge-right");
-  const cardDisplay = document.getElementById("card-display");
-  const cardCategoryEl = document.getElementById("card-category");
-  const cardStepHintEl = document.getElementById("card-step-hint");
-  const cardTextEl = document.getElementById("card-text");
-
-  const interactionArea = document.getElementById("interaction-area");
-  const difficultySection = document.getElementById("difficulty-section");
-  const difficultyButtons = document.querySelectorAll(".difficulty-btn");
-  const toggleNoteBtn = document.getElementById("toggle-note-btn");
-  const toggleNoteLabel = document.getElementById("toggle-note-label");
-  const noteBox = document.getElementById("note-box");
-  const cardNoteInput = document.getElementById("card-note");
-  const noteFeedbackEl = document.getElementById("note-feedback");
-
-  const undoBar = document.getElementById("undo-bar");
-  const undoTextEl = document.getElementById("undo-text");
-  const undoBtn = document.getElementById("undo-btn");
-  const swipeCueLeft = document.getElementById("swipe-cue-left");
-  const swipeCueRight = document.getElementById("swipe-cue-right");
-  const deckCompleteArea = document.getElementById("deck-complete-area");
-  const restartChallengesBtn = document.getElementById("restart-challenges-btn");
-
-  const progressFractionEl = document.getElementById("progress-fraction");
-  const progressPercentEl = document.getElementById("progress-percent");
-  const progressBarFillEl = document.getElementById("progress-bar-fill");
-  const progressCaptionEl = document.getElementById("progress-caption");
-  const statChallengesDoneEl = document.getElementById("stat-challenges-done");
-  const statHardDoneEl = document.getElementById("stat-hard-done");
-  const statReflectionsDoneEl = document.getElementById("stat-reflections-done");
-  const resetProgressBtn = document.getElementById("reset-progress-btn");
-  const resetConfirmBox = document.getElementById("reset-confirm-box");
-  const cancelResetBtn = document.getElementById("cancel-reset-btn");
-  const confirmResetBtn = document.getElementById("confirm-reset-btn");
-  const historyCountEl = document.getElementById("history-count");
-  const historyFilterSelect = document.getElementById("history-filter");
-  const historyListEl = document.getElementById("history-list");
-
-  const addCardForm = document.getElementById("add-card-form");
-  const newCardTextInput = document.getElementById("new-card-text");
-  const newCardCategorySelect = document.getElementById("new-card-category");
-  const shareSyncBtn = document.getElementById("share-sync-btn");
-  const exportBtn = document.getElementById("export-btn");
-  const importBtn = document.getElementById("import-btn");
-  const importFileInput = document.getElementById("import-file-input");
-  const backupFeedbackEl = document.getElementById("backup-feedback");
-  const managerFilterSelect = document.getElementById("manager-filter");
-  const cardsCountEl = document.getElementById("cards-count");
-  const cardsListEl = document.getElementById("cards-list");
-
-  const syncBackdrop = document.getElementById("sync-backdrop");
-  const syncDialog = document.getElementById("sync-dialog");
-  const syncDialogSummary = document.getElementById("sync-dialog-summary");
-  const confirmSyncBtn = document.getElementById("confirm-sync-btn");
-  const cancelSyncBtn = document.getElementById("cancel-sync-btn");
+  // =========================================================================
+  // 2. Pure Utilities
+  // =========================================================================
+  const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 
   function toTimestamp(iso) {
-    if (typeof iso !== "string") {
-      return 0;
-    }
+    if (typeof iso !== "string") return 0;
     const ms = Date.parse(iso);
     return Number.isNaN(ms) ? 0 : ms;
+  }
+
+  function normalizeDifficulty(value) {
+    if (value === "mittel") return "angemessen";
+    return value && hasOwn(DIFFICULTY_LABELS, value) ? value : null;
+  }
+
+  function cloneDeep(obj) {
+    if (typeof structuredClone === "function") {
+      return structuredClone(obj);
+    }
+    return JSON.parse(JSON.stringify(obj));
   }
 
   function shuffleArray(list) {
     const arr = list.slice();
     for (let i = arr.length - 1; i > 0; i -= 1) {
       const j = Math.floor(Math.random() * (i + 1));
-      const tmp = arr[i];
-      arr[i] = arr[j];
-      arr[j] = tmp;
+      [arr[i], arr[j]] = [arr[j], arr[i]];
     }
     return arr;
   }
 
   function formatDate(iso) {
     const ms = toTimestamp(iso);
-    if (!ms) {
-      return "";
-    }
+    if (!ms) return "";
     try {
       return new Intl.DateTimeFormat("de-DE", {
         day: "2-digit",
         month: "2-digit",
         year: "numeric"
       }).format(new Date(ms));
-    } catch (err) {
+    } catch {
       return iso.slice(0, 10);
     }
   }
 
-  function createDefaultState() {
-    const baseCards = Array.isArray(DEFAULT_CARDS)
-      ? DEFAULT_CARDS.map(function (card) {
-          return {
-            id: String(card.id),
-            category: card.category === "reflection" ? "reflection" : "challenge",
-            text: String(card.text),
-            updatedAt: "1970-01-01T00:00:00.000Z"
-          };
-        })
-      : [];
-
-    const challengeIds = shuffleArray(
-      baseCards
-        .filter(function (c) {
-          return c.category === "challenge";
-        })
-        .map(function (c) {
-          return c.id;
-        })
-    );
-
-    const reflections = baseCards.filter(function (c) {
-      return c.category === "reflection";
-    });
-    const firstReflectionId =
-      reflections.length > 0
-        ? reflections[Math.floor(Math.random() * reflections.length)].id
-        : null;
-
-    return {
-      version: 3,
-      cards: baseCards,
-      challengeQueue: challengeIds,
-      completedChallenges: {},
-      rhythmStep: "challenge",
-      currentReflectionId: firstReflectionId,
-      drafts: {},
-      history: [],
-      deleted: {}
-    };
+  function createEl(tag, className, textContent) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (textContent !== undefined) el.textContent = textContent;
+    return el;
   }
 
-  function syncDefaultCards(currentState) {
-    if (!Array.isArray(DEFAULT_CARDS)) {
-      return false;
-    }
-    const existingMap = new Map();
-    currentState.cards.forEach(function (c) {
-      existingMap.set(c.id, c);
-    });
-
-    const newChallengeIds = [];
-    let changed = false;
-
-    DEFAULT_CARDS.forEach(function (defCard) {
-      const id = String(defCard.id);
-      const category = defCard.category === "reflection" ? "reflection" : "challenge";
-      const text = String(defCard.text).trim();
-
-      if (currentState.deleted && currentState.deleted[id]) {
-        return;
+  function triggerHaptic(ms) {
+    if (navigator && typeof navigator.vibrate === "function") {
+      try {
+        navigator.vibrate(ms);
+      } catch {
+        // Ignore unsupported environments
       }
-
-      const existing = existingMap.get(id);
-      if (!existing) {
-        currentState.cards.push({
-          id: id,
-          category: category,
-          text: text,
-          updatedAt: "1970-01-01T00:00:00.000Z"
-        });
-        if (category === "challenge" && !currentState.completedChallenges[id]) {
-          newChallengeIds.push(id);
-        }
-        changed = true;
-      } else if (
-        existing.updatedAt === "1970-01-01T00:00:00.000Z" &&
-        existing.text !== text
-      ) {
-        existing.text = text;
-        existing.category = category;
-        changed = true;
-      }
-    });
-
-    if (newChallengeIds.length > 0) {
-      shuffleArray(newChallengeIds).forEach(function (id) {
-        const insertAt =
-          currentState.challengeQueue.length > 1
-            ? 1 + Math.floor(Math.random() * currentState.challengeQueue.length)
-            : currentState.challengeQueue.length;
-        currentState.challengeQueue.splice(insertAt, 0, id);
-      });
-    }
-
-    return changed;
-  }
-
-  function loadState() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) {
-        return createDefaultState();
-      }
-      const parsed = JSON.parse(raw);
-      const normalized = normalizeState(parsed);
-      if (syncDefaultCards(normalized)) {
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
-        } catch (saveErr) {
-          // Ignore storage quota errors
-        }
-      }
-      return normalized;
-    } catch (err) {
-      return createDefaultState();
     }
   }
 
-  function normalizeState(raw) {
-    if (!raw || !Array.isArray(raw.cards)) {
-      throw new Error("Ungültiges Format: Kartenliste fehlt.");
-    }
-
+  // =========================================================================
+  // 3. State Normalization, Merging & Persistence
+  // =========================================================================
+  function normalizeCards(rawCards) {
     const seenIds = new Set();
     const cards = [];
 
-    for (let i = 0; i < raw.cards.length; i += 1) {
-      const item = raw.cards[i];
-      if (!item || typeof item.text !== "string" || !item.text.trim()) {
-        continue;
-      }
+    rawCards.forEach((item, index) => {
+      if (!item || typeof item.text !== "string" || !item.text.trim()) return;
       const id =
         typeof item.id === "string" && item.id.trim()
           ? item.id.trim()
-          : "card-" + Date.now() + "-" + i;
+          : `card-${Date.now()}-${index}`;
 
-      if (seenIds.has(id)) {
-        continue;
-      }
+      if (seenIds.has(id)) return;
       seenIds.add(id);
 
-      const category = item.category === "reflection" ? "reflection" : "challenge";
       cards.push({
-        id: id,
-        category: category,
+        id,
+        category: item.category === "reflection" ? "reflection" : "challenge",
         text: item.text.trim(),
         updatedAt:
           typeof item.updatedAt === "string"
             ? item.updatedAt
-            : "1970-01-01T00:00:00.000Z"
+            : CONFIG.DEFAULT_TIMESTAMP
       });
-    }
-
-    const challengeSet = new Set(
-      cards
-        .filter(function (c) {
-          return c.category === "challenge";
-        })
-        .map(function (c) {
-          return c.id;
-        })
-    );
-
-    const reflectionList = cards.filter(function (c) {
-      return c.category === "reflection";
     });
-    const reflectionSet = new Set(
-      reflectionList.map(function (c) {
-        return c.id;
-      })
-    );
 
-    const completedChallenges = {};
-    if (raw.completedChallenges && typeof raw.completedChallenges === "object") {
-      Object.keys(raw.completedChallenges).forEach(function (cardId) {
-        if (!challengeSet.has(cardId)) {
-          return;
-        }
-        const item = raw.completedChallenges[cardId];
-        if (!item || typeof item !== "object") {
-          return;
-        }
-        completedChallenges[cardId] = {
-          difficulty: normalizeDifficulty(item.difficulty),
-          note: typeof item.note === "string" ? item.note : "",
-          completedAt:
-            typeof item.completedAt === "string"
-              ? item.completedAt
-              : new Date().toISOString()
-        };
-      });
-    }
+    return { cards, seenIds };
+  }
 
-    // Build / validate challengeQueue
+  function normalizeCompleted(rawCompleted, challengeSet) {
+    const completed = {};
+    if (!rawCompleted || typeof rawCompleted !== "object") return completed;
+
+    Object.keys(rawCompleted).forEach((cardId) => {
+      if (!challengeSet.has(cardId)) return;
+      const item = rawCompleted[cardId];
+      if (!item || typeof item !== "object") return;
+      completed[cardId] = {
+        difficulty: normalizeDifficulty(item.difficulty),
+        note: typeof item.note === "string" ? item.note : "",
+        completedAt:
+          typeof item.completedAt === "string"
+            ? item.completedAt
+            : new Date().toISOString()
+      };
+    });
+
+    return completed;
+  }
+
+  function normalizeQueue(rawQueue, challengeSet, completedChallenges) {
     const queue = [];
     const inQueue = new Set();
-    if (Array.isArray(raw.challengeQueue)) {
-      raw.challengeQueue.forEach(function (cardId) {
-        if (
-          challengeSet.has(cardId) &&
-          !completedChallenges[cardId] &&
-          !inQueue.has(cardId)
-        ) {
+
+    if (Array.isArray(rawQueue)) {
+      rawQueue.forEach((cardId) => {
+        if (challengeSet.has(cardId) && !completedChallenges[cardId] && !inQueue.has(cardId)) {
           queue.push(cardId);
           inQueue.add(cardId);
         }
       });
     }
-    // Add any uncompleted challenge not yet in queue
-    const missingChallenges = [];
-    challengeSet.forEach(function (cardId) {
+
+    const missing = [];
+    challengeSet.forEach((cardId) => {
       if (!completedChallenges[cardId] && !inQueue.has(cardId)) {
-        missingChallenges.push(cardId);
+        missing.push(cardId);
       }
     });
-    shuffleArray(missingChallenges).forEach(function (cardId) {
-      queue.push(cardId);
-    });
 
-    // Drafts (also migrate v1/v2 notes from raw.entries gracefully)
+    return queue.concat(shuffleArray(missing));
+  }
+
+  function normalizeDrafts(raw, seenIds) {
     const drafts = {};
+
     if (raw.drafts && typeof raw.drafts === "object") {
-      Object.keys(raw.drafts).forEach(function (cardId) {
-        if (!seenIds.has(cardId)) {
-          return;
-        }
+      Object.keys(raw.drafts).forEach((cardId) => {
+        if (!seenIds.has(cardId)) return;
         const d = raw.drafts[cardId];
-        if (!d || typeof d !== "object") {
-          return;
-        }
-        const diff = normalizeDifficulty(d.difficulty);
+        if (!d || typeof d !== "object") return;
+        const difficulty = normalizeDifficulty(d.difficulty);
         const note = typeof d.note === "string" ? d.note : "";
-        if (diff || note.trim()) {
+        if (difficulty || note.trim()) {
           drafts[cardId] = {
-            difficulty: diff,
-            note: note,
+            difficulty,
+            note,
             updatedAt:
               typeof d.updatedAt === "string" ? d.updatedAt : new Date().toISOString()
           };
         }
       });
     } else if (raw.entries && typeof raw.entries === "object") {
-      Object.keys(raw.entries).forEach(function (cardId) {
-        if (!seenIds.has(cardId)) {
-          return;
-        }
+      // Backward compatibility for v1/v2 state exports
+      Object.keys(raw.entries).forEach((cardId) => {
+        if (!seenIds.has(cardId)) return;
         const entry = raw.entries[cardId];
         if (entry && typeof entry.note === "string" && entry.note.trim()) {
           drafts[cardId] = {
@@ -415,43 +209,61 @@
       });
     }
 
-    // History
+    return drafts;
+  }
+
+  function normalizeHistory(rawHistory) {
+    if (!Array.isArray(rawHistory)) return [];
+    const seen = new Set();
     const history = [];
-    const seenHistory = new Set();
-    if (Array.isArray(raw.history)) {
-      raw.history.forEach(function (item, idx) {
-        if (!item || typeof item !== "object" || typeof item.text !== "string") {
-          return;
-        }
-        const id =
-          typeof item.id === "string" && item.id.trim()
-            ? item.id.trim()
-            : "hist-" + idx + "-" + Date.now();
-        if (seenHistory.has(id)) {
-          return;
-        }
-        seenHistory.add(id);
-        history.push({
-          id: id,
-          cardId: typeof item.cardId === "string" ? item.cardId : "",
-          category: item.category === "reflection" ? "reflection" : "challenge",
-          text: item.text.trim(),
-          difficulty: normalizeDifficulty(item.difficulty),
-          note: typeof item.note === "string" ? item.note : "",
-          completedAt:
-            typeof item.completedAt === "string"
-              ? item.completedAt
-              : new Date().toISOString()
-        });
+
+    rawHistory.forEach((item, idx) => {
+      if (!item || typeof item !== "object" || typeof item.text !== "string") return;
+      const id =
+        typeof item.id === "string" && item.id.trim()
+          ? item.id.trim()
+          : `hist-${idx}-${Date.now()}`;
+      if (seen.has(id)) return;
+      seen.add(id);
+
+      history.push({
+        id,
+        cardId: typeof item.cardId === "string" ? item.cardId : "",
+        category: item.category === "reflection" ? "reflection" : "challenge",
+        text: item.text.trim(),
+        difficulty: normalizeDifficulty(item.difficulty),
+        note: typeof item.note === "string" ? item.note : "",
+        completedAt:
+          typeof item.completedAt === "string"
+            ? item.completedAt
+            : new Date().toISOString()
       });
-    }
-    history.sort(function (a, b) {
-      return toTimestamp(b.completedAt) - toTimestamp(a.completedAt);
     });
+
+    history.sort((a, b) => toTimestamp(b.completedAt) - toTimestamp(a.completedAt));
+    return history.slice(0, CONFIG.MAX_HISTORY_ITEMS);
+  }
+
+  function normalizeState(raw) {
+    if (!raw || !Array.isArray(raw.cards)) {
+      throw new Error("Ungültiges Format: Kartenliste fehlt.");
+    }
+
+    const { cards, seenIds } = normalizeCards(raw.cards);
+    const challengeSet = new Set(
+      cards.filter((c) => c.category === "challenge").map((c) => c.id)
+    );
+    const reflectionList = cards.filter((c) => c.category === "reflection");
+    const reflectionSet = new Set(reflectionList.map((c) => c.id));
+
+    const completedChallenges = normalizeCompleted(raw.completedChallenges, challengeSet);
+    const challengeQueue = normalizeQueue(raw.challengeQueue, challengeSet, completedChallenges);
+    const drafts = normalizeDrafts(raw, seenIds);
+    const history = normalizeHistory(raw.history);
 
     const deleted = {};
     if (raw.deleted && typeof raw.deleted === "object") {
-      Object.keys(raw.deleted).forEach(function (cardId) {
+      Object.keys(raw.deleted).forEach((cardId) => {
         if (typeof raw.deleted[cardId] === "string") {
           deleted[cardId] = raw.deleted[cardId];
         }
@@ -459,8 +271,7 @@
     }
 
     let currentReflectionId =
-      typeof raw.currentReflectionId === "string" &&
-      reflectionSet.has(raw.currentReflectionId)
+      typeof raw.currentReflectionId === "string" && reflectionSet.has(raw.currentReflectionId)
         ? raw.currentReflectionId
         : null;
     if (!currentReflectionId && reflectionList.length > 0) {
@@ -468,34 +279,117 @@
         reflectionList[Math.floor(Math.random() * reflectionList.length)].id;
     }
 
-    const rhythmStep = raw.rhythmStep === "reflection" ? "reflection" : "challenge";
-
     return {
       version: 3,
-      cards: cards,
-      challengeQueue: queue,
-      completedChallenges: completedChallenges,
-      rhythmStep: rhythmStep,
-      currentReflectionId: currentReflectionId,
-      drafts: drafts,
-      history: history,
-      deleted: deleted
+      cards,
+      challengeQueue,
+      completedChallenges,
+      rhythmStep: raw.rhythmStep === "reflection" ? "reflection" : "challenge",
+      currentReflectionId,
+      drafts,
+      history,
+      deleted
     };
   }
 
+  function createDefaultState() {
+    const baseCards = Array.isArray(DEFAULT_CARDS)
+      ? DEFAULT_CARDS.map((card) => ({
+          id: String(card.id),
+          category: card.category === "reflection" ? "reflection" : "challenge",
+          text: String(card.text),
+          updatedAt: CONFIG.DEFAULT_TIMESTAMP
+        }))
+      : [];
+
+    return normalizeState({
+      version: 3,
+      cards: baseCards,
+      challengeQueue: [],
+      completedChallenges: {},
+      rhythmStep: "challenge",
+      currentReflectionId: null,
+      drafts: {},
+      history: [],
+      deleted: {}
+    });
+  }
+
+  function syncDefaultCards(currentState) {
+    if (!Array.isArray(DEFAULT_CARDS)) return false;
+
+    const existingMap = new Map(currentState.cards.map((c) => [c.id, c]));
+    const newChallengeIds = [];
+    let changed = false;
+
+    DEFAULT_CARDS.forEach((defCard) => {
+      const id = String(defCard.id);
+      const category = defCard.category === "reflection" ? "reflection" : "challenge";
+      const text = String(defCard.text).trim();
+
+      if (currentState.deleted && currentState.deleted[id]) return;
+
+      const existing = existingMap.get(id);
+      if (!existing) {
+        currentState.cards.push({
+          id,
+          category,
+          text,
+          updatedAt: CONFIG.DEFAULT_TIMESTAMP
+        });
+        if (category === "challenge" && !currentState.completedChallenges[id]) {
+          newChallengeIds.push(id);
+        }
+        changed = true;
+      } else if (existing.updatedAt === CONFIG.DEFAULT_TIMESTAMP && existing.text !== text) {
+        existing.text = text;
+        existing.category = category;
+        changed = true;
+      }
+    });
+
+    if (newChallengeIds.length > 0) {
+      shuffleArray(newChallengeIds).forEach((id) => {
+        const insertAt =
+          currentState.challengeQueue.length > 1
+            ? 1 + Math.floor(Math.random() * currentState.challengeQueue.length)
+            : currentState.challengeQueue.length;
+        currentState.challengeQueue.splice(insertAt, 0, id);
+      });
+    }
+
+    return changed;
+  }
+
+  function serializeState(stateObj, includeExportTimestamp) {
+    const payload = {
+      version: 3,
+      cards: stateObj.cards,
+      challengeQueue: stateObj.challengeQueue,
+      completedChallenges: stateObj.completedChallenges,
+      rhythmStep: stateObj.rhythmStep,
+      currentReflectionId: stateObj.currentReflectionId,
+      drafts: stateObj.drafts,
+      history: stateObj.history,
+      deleted: stateObj.deleted
+    };
+    if (includeExportTimestamp) {
+      payload.exportedAt = new Date().toISOString();
+    }
+    return payload;
+  }
+
   function mergeStates(localState, incomingState) {
-    const mergedDeleted = Object.assign({}, localState.deleted || {});
-    Object.keys(incomingState.deleted || {}).forEach(function (cardId) {
-      const incomingTs = toTimestamp(incomingState.deleted[cardId]);
-      const localTs = toTimestamp(mergedDeleted[cardId]);
-      if (incomingTs >= localTs) {
-        mergedDeleted[cardId] = incomingState.deleted[cardId];
+    const mergedDeleted = { ...localState.deleted };
+    Object.entries(incomingState.deleted || {}).forEach(([cardId, ts]) => {
+      if (toTimestamp(ts) >= toTimestamp(mergedDeleted[cardId])) {
+        mergedDeleted[cardId] = ts;
       }
     });
 
     const cardMap = new Map();
     const order = [];
-    function upsertCard(card) {
+    const upsertCard = (card) => {
       const existing = cardMap.get(card.id);
       if (!existing) {
         cardMap.set(card.id, card);
@@ -503,47 +397,33 @@
       } else if (toTimestamp(card.updatedAt) > toTimestamp(existing.updatedAt)) {
         cardMap.set(card.id, card);
       }
-    }
+    };
+
     localState.cards.forEach(upsertCard);
     incomingState.cards.forEach(upsertCard);
 
-    const localIds = new Set(
-      localState.cards.map(function (c) {
-        return c.id;
-      })
-    );
+    const localIds = new Set(localState.cards.map((c) => c.id));
     const mergedCards = [];
     let addedCards = 0;
     let removedCards = 0;
 
-    order.forEach(function (cardId) {
+    order.forEach((cardId) => {
       const card = cardMap.get(cardId);
       const deletedAt = mergedDeleted[cardId];
       if (deletedAt && toTimestamp(deletedAt) >= toTimestamp(card.updatedAt)) {
-        if (localIds.has(cardId)) {
-          removedCards += 1;
-        }
+        if (localIds.has(cardId)) removedCards += 1;
         return;
       }
-      if (!localIds.has(cardId)) {
-        addedCards += 1;
-      }
+      if (!localIds.has(cardId)) addedCards += 1;
       mergedCards.push(card);
     });
 
-    const survivingIds = new Set(
-      mergedCards.map(function (c) {
-        return c.id;
-      })
-    );
-
-    const mergedCompleted = Object.assign({}, localState.completedChallenges || {});
+    const survivingIds = new Set(mergedCards.map((c) => c.id));
+    const mergedCompleted = { ...localState.completedChallenges };
     let updatedEntries = 0;
-    Object.keys(incomingState.completedChallenges || {}).forEach(function (cardId) {
-      if (!survivingIds.has(cardId)) {
-        return;
-      }
-      const inc = incomingState.completedChallenges[cardId];
+
+    Object.entries(incomingState.completedChallenges || {}).forEach(([cardId, inc]) => {
+      if (!survivingIds.has(cardId)) return;
       const loc = mergedCompleted[cardId];
       if (!loc || toTimestamp(inc.completedAt) > toTimestamp(loc.completedAt)) {
         mergedCompleted[cardId] = inc;
@@ -552,7 +432,7 @@
     });
 
     const mergedDrafts = {};
-    survivingIds.forEach(function (cardId) {
+    survivingIds.forEach((cardId) => {
       const loc = localState.drafts[cardId];
       const inc = incomingState.drafts[cardId];
       if (loc && inc) {
@@ -570,21 +450,15 @@
       }
     });
 
-    const historyMap = new Map();
-    (localState.history || []).forEach(function (h) {
-      historyMap.set(h.id, h);
-    });
-    (incomingState.history || []).forEach(function (h) {
+    const historyMap = new Map((localState.history || []).map((h) => [h.id, h]));
+    (incomingState.history || []).forEach((h) => {
       if (!historyMap.has(h.id)) {
         historyMap.set(h.id, h);
         updatedEntries += 1;
       }
     });
-    const mergedHistory = Array.from(historyMap.values()).sort(function (a, b) {
-      return toTimestamp(b.completedAt) - toTimestamp(a.completedAt);
-    });
 
-    const mergedRaw = {
+    const merged = normalizeState({
       version: 3,
       cards: mergedCards,
       challengeQueue: localState.challengeQueue,
@@ -592,47 +466,210 @@
       rhythmStep: localState.rhythmStep,
       currentReflectionId: localState.currentReflectionId,
       drafts: mergedDrafts,
-      history: mergedHistory,
+      history: Array.from(historyMap.values()),
       deleted: mergedDeleted
-    };
+    });
 
     return {
-      state: normalizeState(mergedRaw),
-      stats: {
-        addedCards: addedCards,
-        removedCards: removedCards,
-        updatedEntries: updatedEntries
-      }
+      state: merged,
+      stats: { addedCards, removedCards, updatedEntries }
     };
   }
 
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(CONFIG.STORAGE_KEY);
+      if (!raw) return createDefaultState();
+      const normalized = normalizeState(JSON.parse(raw));
+      if (syncDefaultCards(normalized)) {
+        try {
+          localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify(normalized));
+        } catch {
+          // Ignore quota errors
+        }
+      }
+      return normalized;
+    } catch {
+      return createDefaultState();
+    }
+  }
+
+  // =========================================================================
+  // 4. Sync Encoding / Decoding (Base64URL + CompressionStream)
+  // =========================================================================
+  function bytesToBase64Url(bytes) {
+    let binary = "";
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+    }
+    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  function base64UrlToBytes(str) {
+    let base64 = str.replace(/-/g, "+").replace(/_/g, "/");
+    while (base64.length % 4 !== 0) base64 += "=";
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  }
+
+  async function transformBytesThroughStream(bytes, stream) {
+    const piped = new Blob([bytes]).stream().pipeThrough(stream);
+    const buffer = await new Response(piped).arrayBuffer();
+    return new Uint8Array(buffer);
+  }
+
+  async function encodeSyncPayload(stateObj) {
+    const json = JSON.stringify(serializeState(stateObj, false));
+    const rawBytes = new TextEncoder().encode(json);
+    if (typeof CompressionStream === "function") {
+      const compressed = await transformBytesThroughStream(
+        rawBytes,
+        new CompressionStream("deflate-raw")
+      );
+      return "z." + bytesToBase64Url(compressed);
+    }
+    return "u." + bytesToBase64Url(rawBytes);
+  }
+
+  async function decodeSyncPayload(encoded) {
+    const mode = encoded.slice(0, 2);
+    const bytes = base64UrlToBytes(encoded.slice(2));
+    let plainBytes = bytes;
+
+    if (mode === "z.") {
+      if (typeof DecompressionStream !== "function") {
+        throw new Error("Komprimierter Link wird von diesem Browser nicht unterstützt.");
+      }
+      plainBytes = await transformBytesThroughStream(
+        bytes,
+        new DecompressionStream("deflate-raw")
+      );
+    } else if (mode !== "u.") {
+      throw new Error("Unbekanntes Link-Format.");
+    }
+
+    const json = new TextDecoder().decode(plainBytes);
+    return normalizeState(JSON.parse(json));
+  }
+
+  // =========================================================================
+  // 5. App Runtime State & DOM References
+  // =========================================================================
+  let state = loadState();
+  let activeMode = "rhythm";
+  let pendingSyncState = null;
+  let isAnimatingSwipe = false;
+  let lastUndoSnapshot = null;
+
+  const timers = {
+    noteFeedback: null,
+    undo: null,
+    cardTransition: null,
+    swipeComplete: null
+  };
+
+  const dom = {
+    themeColorMeta: document.getElementById("theme-color-meta"),
+    filterButtons: document.querySelectorAll(".filter-btn"),
+    themeToggleBtn: document.getElementById("theme-toggle-btn"),
+    iconMoon: document.getElementById("icon-moon"),
+    iconSun: document.getElementById("icon-sun"),
+
+    openProgressBtn: document.getElementById("open-progress-btn"),
+    closeProgressBtn: document.getElementById("close-progress-btn"),
+    progressBackdrop: document.getElementById("progress-backdrop"),
+    progressPanel: document.getElementById("progress-panel"),
+
+    openManagerBtn: document.getElementById("open-manager-btn"),
+    closeManagerBtn: document.getElementById("close-manager-btn"),
+    managerBackdrop: document.getElementById("manager-backdrop"),
+    managerPanel: document.getElementById("manager-panel"),
+
+    cardStackBack: document.querySelector(".card-stack-back"),
+    swipeBadgeLeft: document.getElementById("swipe-badge-left"),
+    swipeBadgeRight: document.getElementById("swipe-badge-right"),
+    cardDisplay: document.getElementById("card-display"),
+    cardCategory: document.getElementById("card-category"),
+    cardStepHint: document.getElementById("card-step-hint"),
+    cardText: document.getElementById("card-text"),
+
+    interactionArea: document.getElementById("interaction-area"),
+    difficultySection: document.getElementById("difficulty-section"),
+    difficultyButtons: document.querySelectorAll(".difficulty-btn"),
+    toggleNoteBtn: document.getElementById("toggle-note-btn"),
+    toggleNoteLabel: document.getElementById("toggle-note-label"),
+    noteBox: document.getElementById("note-box"),
+    cardNoteInput: document.getElementById("card-note"),
+    noteFeedback: document.getElementById("note-feedback"),
+
+    undoBar: document.getElementById("undo-bar"),
+    undoText: document.getElementById("undo-text"),
+    undoBtn: document.getElementById("undo-btn"),
+    swipeCueLeft: document.getElementById("swipe-cue-left"),
+    swipeCueRight: document.getElementById("swipe-cue-right"),
+    deckCompleteArea: document.getElementById("deck-complete-area"),
+    restartChallengesBtn: document.getElementById("restart-challenges-btn"),
+
+    progressFraction: document.getElementById("progress-fraction"),
+    progressPercent: document.getElementById("progress-percent"),
+    progressBarFill: document.getElementById("progress-bar-fill"),
+    progressCaption: document.getElementById("progress-caption"),
+    statChallengesDone: document.getElementById("stat-challenges-done"),
+    statHardDone: document.getElementById("stat-hard-done"),
+    statReflectionsDone: document.getElementById("stat-reflections-done"),
+    resetProgressBtn: document.getElementById("reset-progress-btn"),
+    resetConfirmBox: document.getElementById("reset-confirm-box"),
+    cancelResetBtn: document.getElementById("cancel-reset-btn"),
+    confirmResetBtn: document.getElementById("confirm-reset-btn"),
+    historyCount: document.getElementById("history-count"),
+    historyFilter: document.getElementById("history-filter"),
+    historyList: document.getElementById("history-list"),
+
+    addCardForm: document.getElementById("add-card-form"),
+    newCardText: document.getElementById("new-card-text"),
+    newCardCategory: document.getElementById("new-card-category"),
+    shareSyncBtn: document.getElementById("share-sync-btn"),
+    exportBtn: document.getElementById("export-btn"),
+    importBtn: document.getElementById("import-btn"),
+    importFileInput: document.getElementById("import-file-input"),
+    backupFeedback: document.getElementById("backup-feedback"),
+    managerFilter: document.getElementById("manager-filter"),
+    cardsCount: document.getElementById("cards-count"),
+    cardsList: document.getElementById("cards-list"),
+
+    syncBackdrop: document.getElementById("sync-backdrop"),
+    syncDialog: document.getElementById("sync-dialog"),
+    syncDialogSummary: document.getElementById("sync-dialog-summary"),
+    confirmSyncBtn: document.getElementById("confirm-sync-btn"),
+    cancelSyncBtn: document.getElementById("cancel-sync-btn")
+  };
+
   function saveState() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch (err) {
+      localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify(state));
+    } catch {
       // Ignore storage quota errors silently
     }
   }
 
-  function getCardById(id) {
-    if (!id) {
-      return null;
-    }
-    return (
-      state.cards.find(function (c) {
-        return c.id === id;
-      }) || null
-    );
+  function syncModalScrollLock() {
+    const anyOpen =
+      !dom.progressPanel.hidden || !dom.managerPanel.hidden || !dom.syncDialog.hidden;
+    document.body.classList.toggle("has-modal-open", anyOpen);
   }
 
-  function getCardsByCategory(category) {
-    if (category === "all") {
-      return state.cards;
-    }
-    return state.cards.filter(function (c) {
-      return c.category === category;
-    });
-  }
+  // =========================================================================
+  // 6. Card Selection & Deck Operations
+  // =========================================================================
+  const getCardById = (id) => (id ? state.cards.find((c) => c.id === id) || null : null);
+
+  const getCardsByCategory = (category) =>
+    category === "all" ? state.cards : state.cards.filter((c) => c.category === category);
 
   function pickNextReflection(excludeCurrent) {
     const pool = getCardsByCategory("reflection");
@@ -640,35 +677,24 @@
       state.currentReflectionId = null;
       return;
     }
-    let candidates = pool;
-    if (excludeCurrent && state.currentReflectionId && pool.length > 1) {
-      candidates = pool.filter(function (c) {
-        return c.id !== state.currentReflectionId;
-      });
-    }
-    const chosen = candidates[Math.floor(Math.random() * candidates.length)];
-    state.currentReflectionId = chosen.id;
+    const candidates =
+      excludeCurrent && state.currentReflectionId && pool.length > 1
+        ? pool.filter((c) => c.id !== state.currentReflectionId)
+        : pool;
+    state.currentReflectionId =
+      candidates[Math.floor(Math.random() * candidates.length)].id;
   }
 
   function getActiveCategoryToShow() {
-    if (activeMode === "challenge") {
-      return "challenge";
-    }
-    if (activeMode === "reflection") {
-      return "reflection";
-    }
-    // Rhythm mode: Challenge first, then Reflection, alternating.
-    // If all challenges are completed, still allow showing completion or reflection.
+    if (activeMode === "challenge") return "challenge";
+    if (activeMode === "reflection") return "reflection";
     return state.rhythmStep;
   }
 
   function getActiveCard() {
     const category = getActiveCategoryToShow();
     if (category === "challenge") {
-      if (state.challengeQueue.length === 0) {
-        return null;
-      }
-      return getCardById(state.challengeQueue[0]);
+      return state.challengeQueue.length > 0 ? getCardById(state.challengeQueue[0]) : null;
     }
     if (!state.currentReflectionId || !getCardById(state.currentReflectionId)) {
       pickNextReflection(false);
@@ -676,192 +702,10 @@
     return getCardById(state.currentReflectionId);
   }
 
-  function setNoteExpanded(expanded) {
-    noteBox.hidden = !expanded;
-    toggleNoteBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
-    const hasText = cardNoteInput.value.trim().length > 0;
-    if (expanded) {
-      toggleNoteLabel.textContent = "Notiz ausblenden";
-    } else {
-      toggleNoteLabel.textContent = hasText ? "Notiz anzeigen" : "Notiz hinzufügen";
-    }
-  }
-
-  function triggerCardEnterAnimation(mode) {
-    cardDisplay.classList.remove("is-entering", "is-undo-entering");
-    void cardDisplay.offsetWidth;
-    cardDisplay.classList.add(mode === "undo" ? "is-undo-entering" : "is-entering");
-  }
-
-  // Crucial: remove enter classes when animation finishes so forwards fill never blocks swipe transforms
-  cardDisplay.addEventListener("animationend", function (event) {
-    if (event.animationName === "cardTextFade" || event.animationName === "cardEnter") {
-      cardDisplay.classList.remove("is-entering", "is-undo-entering");
-    }
-  });
-
-  function triggerHaptic(ms) {
-    if (navigator && typeof navigator.vibrate === "function") {
-      try {
-        navigator.vibrate(ms);
-      } catch (err) {
-        // Ignore unsupported environments
-      }
-    }
-  }
-
-  function showUndoBar(message, snapshot) {
-    lastUndoSnapshot = snapshot;
-    undoTextEl.textContent = message;
-    undoBar.hidden = false;
-    window.clearTimeout(undoTimer);
-    undoTimer = window.setTimeout(function () {
-      hideUndoBar();
-    }, UNDO_TIMEOUT_MS);
-  }
-
-  function hideUndoBar() {
-    window.clearTimeout(undoTimer);
-    undoTimer = null;
-    lastUndoSnapshot = null;
-    undoBar.hidden = true;
-  }
-
-  function performUndo() {
-    if (!lastUndoSnapshot) {
-      return;
-    }
-    state = JSON.parse(JSON.stringify(lastUndoSnapshot.state));
-    activeMode = lastUndoSnapshot.activeMode;
-    saveState();
-    hideUndoBar();
-    setActiveMode(activeMode, false);
-    renderMainCard(false, "undo");
-    renderManagerList();
-  }
-
-  function renderMainCard(animate, enterMode) {
-    const categoryToShow = getActiveCategoryToShow();
-    const card = getActiveCard();
-    const totalChallenges = getCardsByCategory("challenge").length;
-
-    const update = function () {
-      // Reset any swipe transforms
-      cardDisplay.style.transform = "";
-      cardDisplay.style.opacity = "";
-      cardDisplay.classList.remove(
-        "is-flying",
-        "is-dragging",
-        "is-tilting-left",
-        "is-tilting-right"
-      );
-      if (cardStackBack) {
-        cardStackBack.style.transform = "";
-        cardStackBack.style.opacity = "";
-        cardStackBack.classList.remove("is-dragging", "is-promoting");
-      }
-      swipeBadgeLeft.style.opacity = "0";
-      swipeBadgeLeft.style.transform = "scale(0.92)";
-      swipeBadgeRight.style.opacity = "0";
-      swipeBadgeRight.style.transform = "scale(0.92)";
-
-      // Empty or completed challenge deck state
-      if (!card) {
-        cardDisplay.classList.remove("is-swipeable");
-        if (cardStackBack) {
-          cardStackBack.hidden = true;
-        }
-        interactionArea.hidden = true;
-        cardTextEl.classList.add("card-empty");
-        cardStepHintEl.textContent = "";
-
-        if (categoryToShow === "challenge" && totalChallenges > 0) {
-          cardCategoryEl.textContent = "Alle Challenges gemeistert";
-          cardTextEl.textContent =
-            "Du hast alle " +
-            totalChallenges +
-            " Alltags-Challenges dieser Runde umgesetzt. Schau in deinen Fortschritt oder starte eine neue Runde.";
-          deckCompleteArea.hidden = false;
-        } else {
-          cardCategoryEl.textContent = CATEGORY_LABELS[categoryToShow] || "Keine Karten";
-          cardTextEl.textContent =
-            "In dieser Kategorie sind derzeit keine Karten vorhanden. Du kannst unter „Verwalten“ neue anlegen.";
-          deckCompleteArea.hidden = true;
-        }
-        return;
-      }
-
-      deckCompleteArea.hidden = true;
-      interactionArea.hidden = false;
-      if (cardStackBack) {
-        cardStackBack.hidden = false;
-      }
-      cardDisplay.classList.add("is-swipeable");
-      cardTextEl.classList.remove("card-empty");
-
-      cardCategoryEl.textContent = CATEGORY_LABELS[card.category] || "";
-      cardTextEl.textContent = card.text;
-
-      const draft = state.drafts[card.id] || { difficulty: null, note: "" };
-
-      if (card.category === "challenge") {
-        const remaining = state.challengeQueue.length;
-        cardStepHintEl.textContent =
-          activeMode === "rhythm"
-            ? "1 / 2 · Tag (" + remaining + " offen)"
-            : remaining === 1
-              ? "Noch 1 offen"
-              : "Noch " + remaining + " offen";
-        difficultySection.hidden = false;
-        swipeBadgeLeft.textContent = "Später nochmal";
-        swipeBadgeRight.textContent = "Gemacht";
-        swipeCueLeft.textContent = "Später";
-        swipeCueRight.textContent = "Gemacht";
-        cardNoteInput.placeholder =
-          "Optional: Wann heute umsetzen oder wie ist es gelaufen?";
-
-        difficultyButtons.forEach(function (btn) {
-          const isSelected = btn.dataset.difficulty === draft.difficulty;
-          btn.classList.toggle("is-selected", isSelected);
-          btn.setAttribute("aria-pressed", isSelected ? "true" : "false");
-        });
-      } else {
-        cardStepHintEl.textContent =
-          activeMode === "rhythm" ? "2 / 2 · Abend" : "Wiederholbar";
-        difficultySection.hidden = true;
-        swipeBadgeLeft.textContent = "Andere Frage";
-        swipeBadgeRight.textContent = "Reflektiert";
-        swipeCueLeft.textContent = "Andere Frage";
-        swipeCueRight.textContent = "Reflektiert";
-        cardNoteInput.placeholder = "Optional: Kurzer Gedanke zu dieser Frage";
-      }
-
-      cardNoteInput.value = draft.note || "";
-      noteFeedbackEl.textContent = "";
-      setNoteExpanded(false);
-    };
-
-    if (!animate) {
-      update();
-      triggerCardEnterAnimation(enterMode);
-      return;
-    }
-
-    cardDisplay.classList.add("is-transitioning");
-    window.setTimeout(function () {
-      update();
-      cardDisplay.classList.remove("is-transitioning");
-      triggerCardEnterAnimation(enterMode);
-    }, 150);
-  }
-
   function updateDraft(cardId, patch) {
-    if (!cardId) {
-      return;
-    }
+    if (!cardId) return;
     const existing = state.drafts[cardId] || { difficulty: null, note: "" };
-    const nextDiff =
-      patch.difficulty !== undefined ? patch.difficulty : existing.difficulty;
+    const nextDiff = patch.difficulty !== undefined ? patch.difficulty : existing.difficulty;
     const nextNote = patch.note !== undefined ? patch.note : existing.note;
 
     if (!nextDiff && !nextNote.trim()) {
@@ -878,14 +722,12 @@
 
   function completeCurrentCard() {
     const card = getActiveCard();
-    if (!card) {
-      return;
-    }
+    if (!card) return;
     const draft = state.drafts[card.id] || { difficulty: null, note: "" };
     const now = new Date().toISOString();
 
     state.history.unshift({
-      id: "h-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+      id: `h-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       cardId: card.id,
       category: card.category,
       text: card.text,
@@ -893,6 +735,9 @@
       note: (draft.note || "").trim(),
       completedAt: now
     });
+    if (state.history.length > CONFIG.MAX_HISTORY_ITEMS) {
+      state.history.length = CONFIG.MAX_HISTORY_ITEMS;
+    }
 
     if (card.category === "challenge") {
       state.completedChallenges[card.id] = {
@@ -900,21 +745,14 @@
         note: (draft.note || "").trim(),
         completedAt: now
       };
-      state.challengeQueue = state.challengeQueue.filter(function (id) {
-        return id !== card.id;
-      });
+      state.challengeQueue = state.challengeQueue.filter((id) => id !== card.id);
       delete state.drafts[card.id];
-
-      // In Tages-Rhythmus: after Challenge -> Evening Reflection
       if (activeMode === "rhythm" && getCardsByCategory("reflection").length > 0) {
         state.rhythmStep = "reflection";
       }
     } else {
-      // Reflection stays in the deck forever; rotate to another question for next time
       delete state.drafts[card.id];
       pickNextReflection(true);
-
-      // In Tages-Rhythmus: after Reflection -> Next Challenge
       if (activeMode === "rhythm") {
         state.rhythmStep = "challenge";
       }
@@ -926,23 +764,18 @@
 
   function skipCurrentCard() {
     const card = getActiveCard();
-    if (!card) {
-      return;
-    }
+    if (!card) return;
 
     if (card.category === "challenge") {
-      // Remove from front and re-insert at a random position in the remaining stack
       const rest = state.challengeQueue.slice(1);
       if (rest.length === 0) {
         state.challengeQueue = [card.id];
       } else {
-        // Insert at index 1..rest.length so the user sees a different challenge right away
         const insertIndex = 1 + Math.floor(Math.random() * rest.length);
         rest.splice(insertIndex, 0, card.id);
         state.challengeQueue = rest;
       }
     } else {
-      // Reflection simply switches to another question without removing it
       pickNextReflection(true);
     }
 
@@ -950,16 +783,170 @@
     renderMainCard(false);
   }
 
-  function animateCardAction(direction) {
-    const activeCard = getActiveCard();
-    if (isAnimatingSwipe || !activeCard) {
+  // =========================================================================
+  // 7. Main Card Rendering, Undo & Swipe Physics
+  // =========================================================================
+  function setNoteExpanded(expanded) {
+    dom.noteBox.hidden = !expanded;
+    dom.toggleNoteBtn.setAttribute("aria-expanded", String(expanded));
+    const hasText = dom.cardNoteInput.value.trim().length > 0;
+    dom.toggleNoteLabel.textContent = expanded
+      ? "Notiz ausblenden"
+      : hasText
+        ? "Notiz anzeigen"
+        : "Notiz hinzufügen";
+  }
+
+  function triggerCardEnterAnimation(mode) {
+    dom.cardDisplay.classList.remove("is-entering", "is-undo-entering");
+    void dom.cardDisplay.offsetWidth;
+    dom.cardDisplay.classList.add(mode === "undo" ? "is-undo-entering" : "is-entering");
+  }
+
+  function resetSwipeVisuals() {
+    dom.cardDisplay.style.transform = "";
+    dom.cardDisplay.style.opacity = "";
+    dom.cardDisplay.classList.remove(
+      "is-flying",
+      "is-dragging",
+      "is-tilting-left",
+      "is-tilting-right"
+    );
+    if (dom.cardStackBack) {
+      dom.cardStackBack.style.transform = "";
+      dom.cardStackBack.style.opacity = "";
+      dom.cardStackBack.classList.remove("is-dragging", "is-promoting");
+    }
+    dom.swipeBadgeLeft.style.opacity = "0";
+    dom.swipeBadgeLeft.style.transform = "scale(0.92)";
+    dom.swipeBadgeRight.style.opacity = "0";
+    dom.swipeBadgeRight.style.transform = "scale(0.92)";
+  }
+
+  function renderMainCard(animate, enterMode) {
+    window.clearTimeout(timers.cardTransition);
+    const categoryToShow = getActiveCategoryToShow();
+    const card = getActiveCard();
+    const totalChallenges = getCardsByCategory("challenge").length;
+
+    const applyUpdate = () => {
+      resetSwipeVisuals();
+
+      if (!card) {
+        dom.cardDisplay.classList.remove("is-swipeable");
+        if (dom.cardStackBack) dom.cardStackBack.hidden = true;
+        dom.interactionArea.hidden = true;
+        dom.cardText.classList.add("card-empty");
+        dom.cardStepHint.textContent = "";
+
+        if (categoryToShow === "challenge" && totalChallenges > 0) {
+          dom.cardCategory.textContent = "Alle Challenges gemeistert";
+          dom.cardText.textContent = `Du hast alle ${totalChallenges} Alltags-Challenges dieser Runde umgesetzt. Schau in deinen Fortschritt oder starte eine neue Runde.`;
+          dom.deckCompleteArea.hidden = false;
+        } else {
+          dom.cardCategory.textContent = CATEGORY_LABELS[categoryToShow] || "Keine Karten";
+          dom.cardText.textContent =
+            "In dieser Kategorie sind derzeit keine Karten vorhanden. Du kannst unter „Verwalten“ neue anlegen.";
+          dom.deckCompleteArea.hidden = true;
+        }
+        return;
+      }
+
+      dom.deckCompleteArea.hidden = true;
+      dom.interactionArea.hidden = false;
+      if (dom.cardStackBack) dom.cardStackBack.hidden = false;
+      dom.cardDisplay.classList.add("is-swipeable");
+      dom.cardText.classList.remove("card-empty");
+
+      dom.cardCategory.textContent = CATEGORY_LABELS[card.category] || "";
+      dom.cardText.textContent = card.text;
+
+      const draft = state.drafts[card.id] || { difficulty: null, note: "" };
+
+      if (card.category === "challenge") {
+        const remaining = state.challengeQueue.length;
+        dom.cardStepHint.textContent =
+          activeMode === "rhythm"
+            ? `1 / 2 · Tag (${remaining} offen)`
+            : remaining === 1
+              ? "Noch 1 offen"
+              : `Noch ${remaining} offen`;
+        dom.difficultySection.hidden = false;
+        dom.swipeBadgeLeft.textContent = "Später nochmal";
+        dom.swipeBadgeRight.textContent = "Gemacht";
+        dom.swipeCueLeft.textContent = "Später";
+        dom.swipeCueRight.textContent = "Gemacht";
+        dom.cardNoteInput.placeholder =
+          "Optional: Wann heute umsetzen oder wie ist es gelaufen?";
+
+        dom.difficultyButtons.forEach((btn) => {
+          const isSelected = btn.dataset.difficulty === draft.difficulty;
+          btn.classList.toggle("is-selected", isSelected);
+          btn.setAttribute("aria-pressed", String(isSelected));
+        });
+      } else {
+        dom.cardStepHint.textContent =
+          activeMode === "rhythm" ? "2 / 2 · Abend" : "Wiederholbar";
+        dom.difficultySection.hidden = true;
+        dom.swipeBadgeLeft.textContent = "Andere Frage";
+        dom.swipeBadgeRight.textContent = "Reflektiert";
+        dom.swipeCueLeft.textContent = "Andere Frage";
+        dom.swipeCueRight.textContent = "Reflektiert";
+        dom.cardNoteInput.placeholder = "Optional: Kurzer Gedanke zu dieser Frage";
+      }
+
+      dom.cardNoteInput.value = draft.note || "";
+      dom.noteFeedback.textContent = "";
+      setNoteExpanded(false);
+    };
+
+    if (!animate) {
+      applyUpdate();
+      triggerCardEnterAnimation(enterMode);
       return;
     }
+
+    dom.cardDisplay.classList.add("is-transitioning");
+    timers.cardTransition = window.setTimeout(() => {
+      applyUpdate();
+      dom.cardDisplay.classList.remove("is-transitioning");
+      triggerCardEnterAnimation(enterMode);
+    }, 150);
+  }
+
+  function showUndoBar(message, snapshot) {
+    lastUndoSnapshot = snapshot;
+    dom.undoText.textContent = message;
+    dom.undoBar.hidden = false;
+    window.clearTimeout(timers.undo);
+    timers.undo = window.setTimeout(hideUndoBar, CONFIG.UNDO_TIMEOUT_MS);
+  }
+
+  function hideUndoBar() {
+    window.clearTimeout(timers.undo);
+    timers.undo = null;
+    lastUndoSnapshot = null;
+    dom.undoBar.hidden = true;
+  }
+
+  function performUndo() {
+    if (!lastUndoSnapshot || isAnimatingSwipe) return;
+    state = cloneDeep(lastUndoSnapshot.state);
+    activeMode = lastUndoSnapshot.activeMode;
+    saveState();
+    hideUndoBar();
+    setActiveMode(activeMode, false);
+    renderMainCard(false, "undo");
+    if (!dom.managerPanel.hidden) renderManagerList();
+  }
+
+  function animateCardAction(direction) {
+    const activeCard = getActiveCard();
+    if (isAnimatingSwipe || !activeCard) return;
+
     isAnimatingSwipe = true;
-    const undoSnapshot = {
-      state: JSON.parse(JSON.stringify(state)),
-      activeMode: activeMode
-    };
+    window.clearTimeout(timers.cardTransition);
+    const undoSnapshot = { state: cloneDeep(state), activeMode };
     const undoMessage =
       direction === "right"
         ? activeCard.category === "challenge"
@@ -970,42 +957,30 @@
           : "Nächste Frage gewählt";
 
     triggerHaptic(12);
-    cardDisplay.classList.remove("is-entering", "is-undo-entering", "is-dragging");
-    if (cardStackBack) {
-      cardStackBack.classList.remove("is-dragging");
-    }
+    dom.cardDisplay.classList.remove("is-entering", "is-undo-entering", "is-dragging");
+    if (dom.cardStackBack) dom.cardStackBack.classList.remove("is-dragging");
 
-    // Continue smoothly from current dragged transform out past the viewport edge
-    window.requestAnimationFrame(function () {
+    window.requestAnimationFrame(() => {
       const flyDistance = Math.max(window.innerWidth * 0.72, 420);
       const sign = direction === "right" ? 1 : -1;
 
-      cardDisplay.classList.add("is-flying");
-      cardDisplay.style.transform =
-        "translateX(" +
-        Math.round(sign * flyDistance) +
-        "px) translateY(32px) rotate(" +
-        sign * 26 +
-        "deg) scale(1.02, 0.97)";
-      cardDisplay.style.opacity = "0";
+      dom.cardDisplay.classList.add("is-flying");
+      dom.cardDisplay.style.transform = `translateX(${Math.round(sign * flyDistance)}px) translateY(32px) rotate(${sign * 26}deg) scale(1.02, 0.97)`;
+      dom.cardDisplay.style.opacity = "0";
 
-      if (direction === "right") {
-        swipeBadgeRight.style.opacity = "1";
-        swipeBadgeRight.style.transform = "scale(1)";
-        swipeBadgeLeft.style.opacity = "0";
-      } else {
-        swipeBadgeLeft.style.opacity = "1";
-        swipeBadgeLeft.style.transform = "scale(1)";
-        swipeBadgeRight.style.opacity = "0";
+      const activeBadge = direction === "right" ? dom.swipeBadgeRight : dom.swipeBadgeLeft;
+      const inactiveBadge = direction === "right" ? dom.swipeBadgeLeft : dom.swipeBadgeRight;
+      activeBadge.style.opacity = "1";
+      activeBadge.style.transform = "scale(1)";
+      inactiveBadge.style.opacity = "0";
+
+      if (dom.cardStackBack) {
+        dom.cardStackBack.style.transform = "";
+        dom.cardStackBack.style.opacity = "";
+        dom.cardStackBack.classList.add("is-promoting");
       }
 
-      if (cardStackBack) {
-        cardStackBack.style.transform = "";
-        cardStackBack.style.opacity = "";
-        cardStackBack.classList.add("is-promoting");
-      }
-
-      window.setTimeout(function () {
+      timers.swipeComplete = window.setTimeout(() => {
         if (direction === "right") {
           completeCurrentCard();
         } else {
@@ -1017,40 +992,6 @@
     });
   }
 
-  function resetAllProgress() {
-    state.completedChallenges = {};
-    state.history = [];
-    state.drafts = {};
-    state.challengeQueue = shuffleArray(
-      getCardsByCategory("challenge").map(function (c) {
-        return c.id;
-      })
-    );
-    state.rhythmStep = "challenge";
-    pickNextReflection(false);
-    saveState();
-    resetConfirmBox.hidden = true;
-    resetProgressBtn.hidden = false;
-    renderProgressPanel();
-    progressCaptionEl.textContent =
-      "Fortschritt und alle gemachten Karten wurden vollständig zurückgesetzt.";
-    renderMainCard(false);
-    renderManagerList();
-  }
-
-  function restartChallengeRound() {
-    state.completedChallenges = {};
-    state.challengeQueue = shuffleArray(
-      getCardsByCategory("challenge").map(function (c) {
-        return c.id;
-      })
-    );
-    state.rhythmStep = "challenge";
-    saveState();
-    renderMainCard(true);
-  }
-
-  // Pointer / Touch Swipe Handler (with Flick velocity + full back-card promotion)
   function initSwipeGestures() {
     let startX = 0;
     let startY = 0;
@@ -1061,19 +1002,13 @@
     let currentX = 0;
     let dragging = false;
     let crossedThreshold = false;
-    let axisLocked = null; // "x" | "y" | null
+    let axisLocked = null;
     let pointerId = null;
 
-    cardDisplay.addEventListener("pointerdown", function (event) {
-      if (isAnimatingSwipe || !getActiveCard()) {
-        return;
-      }
-      if (event.button && event.button !== 0) {
-        return;
-      }
-      if (event.target.closest("button, textarea, input, select")) {
-        return;
-      }
+    dom.cardDisplay.addEventListener("pointerdown", (event) => {
+      if (isAnimatingSwipe || !getActiveCard()) return;
+      if (event.button && event.button !== 0) return;
+      if (event.target.closest("button, textarea, input, select")) return;
 
       startX = event.clientX;
       startY = event.clientY;
@@ -1086,31 +1021,25 @@
       crossedThreshold = false;
       axisLocked = null;
       pointerId = event.pointerId;
-      cardDisplay.classList.remove("is-entering", "is-undo-entering");
-      cardDisplay.setPointerCapture(pointerId);
+      dom.cardDisplay.classList.remove("is-entering", "is-undo-entering");
+      dom.cardDisplay.setPointerCapture(pointerId);
     });
 
-    cardDisplay.addEventListener("pointermove", function (event) {
-      if (!dragging || event.pointerId !== pointerId) {
-        return;
-      }
+    dom.cardDisplay.addEventListener("pointermove", (event) => {
+      if (!dragging || event.pointerId !== pointerId) return;
       const now = performance.now();
       const dx = event.clientX - startX;
       const dy = event.clientY - startY;
 
       if (!axisLocked) {
-        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) {
-          return;
-        }
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
         axisLocked = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
         if (axisLocked === "y") {
           dragging = false;
           return;
         }
-        cardDisplay.classList.add("is-dragging");
-        if (cardStackBack) {
-          cardStackBack.classList.add("is-dragging");
-        }
+        dom.cardDisplay.classList.add("is-dragging");
+        if (dom.cardStackBack) dom.cardStackBack.classList.add("is-dragging");
       }
 
       const dt = Math.max(1, now - lastTime);
@@ -1119,7 +1048,7 @@
       lastTime = now;
 
       currentX = dx;
-      const ratio = Math.min(1, Math.abs(dx) / SWIPE_THRESHOLD);
+      const ratio = Math.min(1, Math.abs(dx) / CONFIG.SWIPE_THRESHOLD);
 
       if (ratio >= 1 && !crossedThreshold) {
         crossedThreshold = true;
@@ -1128,72 +1057,49 @@
         crossedThreshold = false;
       }
 
-      // Tinder-style pendulum tilt pivoting from bottom center
       const rotation = Math.max(-22, Math.min(22, dx * 0.12));
       const arcY = Math.min(18, Math.abs(dx) * 0.06);
       const stretchX = 1 + ratio * 0.018;
       const squashY = 1 - ratio * 0.015;
-      cardDisplay.style.transform =
-        "translateX(" +
-        dx +
-        "px) translateY(" +
-        arcY.toFixed(1) +
-        "px) rotate(" +
-        rotation.toFixed(2) +
-        "deg) scale(" +
-        stretchX.toFixed(3) +
-        ", " +
-        squashY.toFixed(3) +
-        ")";
+      dom.cardDisplay.style.transform = `translateX(${dx}px) translateY(${arcY.toFixed(1)}px) rotate(${rotation.toFixed(2)}deg) scale(${stretchX.toFixed(3)}, ${squashY.toFixed(3)})`;
 
-      if (cardStackBack) {
+      if (dom.cardStackBack) {
         const liftY = 12 * (1 - ratio);
         const backScale = 0.95 + ratio * 0.05;
         const backOpacity = 0.88 + ratio * 0.12;
-        cardStackBack.style.transform =
-          "translateY(" +
-          liftY.toFixed(1) +
-          "px) scale(" +
-          backScale.toFixed(3) +
-          ")";
-        cardStackBack.style.opacity = backOpacity.toFixed(3);
+        dom.cardStackBack.style.transform = `translateY(${liftY.toFixed(1)}px) scale(${backScale.toFixed(3)})`;
+        dom.cardStackBack.style.opacity = backOpacity.toFixed(3);
       }
 
       if (dx > 16) {
-        cardDisplay.classList.add("is-tilting-right");
-        cardDisplay.classList.remove("is-tilting-left");
-        swipeBadgeRight.style.opacity = String(ratio);
-        swipeBadgeRight.style.transform =
-          "scale(" + (0.92 + ratio * 0.08).toFixed(3) + ")";
-        swipeBadgeLeft.style.opacity = "0";
+        dom.cardDisplay.classList.add("is-tilting-right");
+        dom.cardDisplay.classList.remove("is-tilting-left");
+        dom.swipeBadgeRight.style.opacity = String(ratio);
+        dom.swipeBadgeRight.style.transform = `scale(${(0.92 + ratio * 0.08).toFixed(3)})`;
+        dom.swipeBadgeLeft.style.opacity = "0";
       } else if (dx < -16) {
-        cardDisplay.classList.add("is-tilting-left");
-        cardDisplay.classList.remove("is-tilting-right");
-        swipeBadgeLeft.style.opacity = String(ratio);
-        swipeBadgeLeft.style.transform =
-          "scale(" + (0.92 + ratio * 0.08).toFixed(3) + ")";
-        swipeBadgeRight.style.opacity = "0";
+        dom.cardDisplay.classList.add("is-tilting-left");
+        dom.cardDisplay.classList.remove("is-tilting-right");
+        dom.swipeBadgeLeft.style.opacity = String(ratio);
+        dom.swipeBadgeLeft.style.transform = `scale(${(0.92 + ratio * 0.08).toFixed(3)})`;
+        dom.swipeBadgeRight.style.opacity = "0";
       } else {
-        cardDisplay.classList.remove("is-tilting-left", "is-tilting-right");
-        swipeBadgeLeft.style.opacity = "0";
-        swipeBadgeRight.style.opacity = "0";
+        dom.cardDisplay.classList.remove("is-tilting-left", "is-tilting-right");
+        dom.swipeBadgeLeft.style.opacity = "0";
+        dom.swipeBadgeRight.style.opacity = "0";
       }
     });
 
-    function finishDrag(event) {
-      if (!dragging || event.pointerId !== pointerId) {
-        return;
-      }
+    const finishDrag = (event) => {
+      if (!dragging || event.pointerId !== pointerId) return;
       dragging = false;
       try {
-        cardDisplay.releasePointerCapture(pointerId);
-      } catch (err) {
+        dom.cardDisplay.releasePointerCapture(pointerId);
+      } catch {
         // Ignore if already released
       }
 
-      if (axisLocked !== "x") {
-        return;
-      }
+      if (axisLocked !== "x") return;
 
       const elapsed = Math.max(1, performance.now() - startTime);
       const avgVelocity = currentX / elapsed;
@@ -1201,314 +1107,243 @@
         Math.abs(velocityX) > Math.abs(avgVelocity) ? velocityX : avgVelocity;
 
       const isFlickRight =
-        currentX >= FLICK_MIN_DISTANCE && effectiveVelocity >= FLICK_MIN_VELOCITY;
+        currentX >= CONFIG.FLICK_MIN_DISTANCE &&
+        effectiveVelocity >= CONFIG.FLICK_MIN_VELOCITY;
       const isFlickLeft =
-        currentX <= -FLICK_MIN_DISTANCE && effectiveVelocity <= -FLICK_MIN_VELOCITY;
+        currentX <= -CONFIG.FLICK_MIN_DISTANCE &&
+        effectiveVelocity <= -CONFIG.FLICK_MIN_VELOCITY;
 
-      if (currentX >= SWIPE_THRESHOLD || isFlickRight) {
+      if (currentX >= CONFIG.SWIPE_THRESHOLD || isFlickRight) {
         animateCardAction("right");
-      } else if (currentX <= -SWIPE_THRESHOLD || isFlickLeft) {
+      } else if (currentX <= -CONFIG.SWIPE_THRESHOLD || isFlickLeft) {
         animateCardAction("left");
       } else {
-        cardDisplay.classList.remove(
-          "is-dragging",
-          "is-tilting-left",
-          "is-tilting-right"
-        );
-        cardDisplay.style.transform = "";
-        if (cardStackBack) {
-          cardStackBack.classList.remove("is-dragging");
-          cardStackBack.style.transform = "";
-          cardStackBack.style.opacity = "";
-        }
-        swipeBadgeLeft.style.opacity = "0";
-        swipeBadgeRight.style.opacity = "0";
+        resetSwipeVisuals();
       }
-    }
+    };
 
-    cardDisplay.addEventListener("pointerup", finishDrag);
-    cardDisplay.addEventListener("pointercancel", finishDrag);
+    dom.cardDisplay.addEventListener("pointerup", finishDrag);
+    dom.cardDisplay.addEventListener("pointercancel", finishDrag);
   }
 
-  // Progress / Motivation Booster Panel
+  // =========================================================================
+  // 8. Progress Panel & Reset
+  // =========================================================================
   function openProgress() {
-    resetConfirmBox.hidden = true;
-    resetProgressBtn.hidden = false;
+    dom.resetConfirmBox.hidden = true;
+    dom.resetProgressBtn.hidden = false;
     renderProgressPanel();
-    progressBackdrop.hidden = false;
-    progressPanel.hidden = false;
-    closeProgressBtn.focus();
+    dom.progressBackdrop.hidden = false;
+    dom.progressPanel.hidden = false;
+    syncModalScrollLock();
+    dom.closeProgressBtn.focus();
   }
 
   function closeProgress() {
-    progressBackdrop.hidden = true;
-    progressPanel.hidden = true;
-    openProgressBtn.focus();
+    dom.progressBackdrop.hidden = true;
+    dom.progressPanel.hidden = true;
+    syncModalScrollLock();
+    dom.openProgressBtn.focus();
+  }
+
+  function resetAllProgress() {
+    hideUndoBar();
+    state.completedChallenges = {};
+    state.history = [];
+    state.drafts = {};
+    state.challengeQueue = shuffleArray(
+      getCardsByCategory("challenge").map((c) => c.id)
+    );
+    state.rhythmStep = "challenge";
+    pickNextReflection(false);
+    saveState();
+
+    dom.resetConfirmBox.hidden = true;
+    dom.resetProgressBtn.hidden = false;
+    renderProgressPanel();
+    dom.progressCaption.textContent =
+      "Fortschritt und alle gemachten Karten wurden vollständig zurückgesetzt.";
+    renderMainCard(false);
+    if (!dom.managerPanel.hidden) renderManagerList();
+  }
+
+  function restartChallengeRound() {
+    hideUndoBar();
+    state.completedChallenges = {};
+    state.challengeQueue = shuffleArray(
+      getCardsByCategory("challenge").map((c) => c.id)
+    );
+    state.rhythmStep = "challenge";
+    saveState();
+    renderMainCard(true);
   }
 
   function renderProgressPanel() {
     const totalChallenges = getCardsByCategory("challenge").length;
-    const completedIds = Object.keys(state.completedChallenges);
-    const doneChallenges = completedIds.length;
+    const doneChallenges = Object.keys(state.completedChallenges).length;
     const percent =
       totalChallenges > 0 ? Math.round((doneChallenges / totalChallenges) * 100) : 0;
 
-    progressFractionEl.textContent = doneChallenges + " / " + totalChallenges;
-    progressPercentEl.textContent = percent + " %";
-    progressBarFillEl.style.width = percent + "%";
+    dom.progressFraction.textContent = `${doneChallenges} / ${totalChallenges}`;
+    dom.progressPercent.textContent = `${percent} %`;
+    dom.progressBarFill.style.width = `${percent}%`;
 
-    const challengeHistory = state.history.filter(function (h) {
-      return h.category === "challenge";
+    let challengeDoneCount = 0;
+    let hardCount = 0;
+    let reflectionCount = 0;
+    state.history.forEach((h) => {
+      if (h.category === "challenge") {
+        challengeDoneCount += 1;
+        if (h.difficulty === "fordernd") hardCount += 1;
+      } else {
+        reflectionCount += 1;
+      }
     });
-    const hardCount = challengeHistory.filter(function (h) {
-      return h.difficulty === "fordernd";
-    }).length;
-    const reflectionCount = state.history.filter(function (h) {
-      return h.category === "reflection";
-    }).length;
 
-    statChallengesDoneEl.textContent = String(challengeHistory.length);
-    statHardDoneEl.textContent = String(hardCount);
-    statReflectionsDoneEl.textContent = String(reflectionCount);
+    dom.statChallengesDone.textContent = String(challengeDoneCount);
+    dom.statHardDone.textContent = String(hardCount);
+    dom.statReflectionsDone.textContent = String(reflectionCount);
 
-    if (challengeHistory.length === 0 && reflectionCount === 0) {
-      progressCaptionEl.textContent =
+    if (challengeDoneCount === 0 && reflectionCount === 0) {
+      dom.progressCaption.textContent =
         "Jede abgeschlossene Challenge und Reflexion erscheint hier als konkreter Nachweis deines Fortschritts.";
     } else if (hardCount > 0) {
-      progressCaptionEl.textContent =
-        "Du hast bereits " +
-        hardCount +
-        (hardCount === 1 ? " fordernde Challenge" : " fordernde Challenges") +
-        " durchgezogen – genau diese Momente stärken deine Selbstwirksamkeit.";
+      dom.progressCaption.textContent = `Du hast bereits ${hardCount} ${hardCount === 1 ? "fordernde Challenge" : "fordernde Challenges"} durchgezogen – genau diese Momente stärken deine Selbstwirksamkeit.`;
     } else if (doneChallenges === totalChallenges && totalChallenges > 0) {
-      progressCaptionEl.textContent =
+      dom.progressCaption.textContent =
         "Alle Challenges der aktuellen Runde sind geschafft. Du kannst jederzeit eine neue Runde starten.";
     } else {
-      progressCaptionEl.textContent =
+      dom.progressCaption.textContent =
         "Konstante kleine Schritte wirken stärker als seltene große Vorhaben.";
     }
 
-    const filter = historyFilterSelect.value;
+    const filter = dom.historyFilter.value;
     const filteredHistory =
       filter === "all"
         ? state.history
-        : state.history.filter(function (h) {
-            return h.category === filter;
-          });
+        : state.history.filter((h) => h.category === filter);
 
-    historyCountEl.textContent = String(filteredHistory.length);
-    historyListEl.innerHTML = "";
+    dom.historyCount.textContent = String(filteredHistory.length);
 
     if (filteredHistory.length === 0) {
-      const empty = document.createElement("li");
-      empty.className = "list-empty";
-      empty.textContent = "Noch keine absolvierten Karten in dieser Ansicht.";
-      historyListEl.appendChild(empty);
+      dom.historyList.replaceChildren(
+        createEl("li", "list-empty", "Noch keine absolvierten Karten in dieser Ansicht.")
+      );
       return;
     }
 
-    filteredHistory.forEach(function (item) {
-      const li = document.createElement("li");
-      li.className = "card-item";
+    const fragment = document.createDocumentFragment();
+    filteredHistory.forEach((item) => {
+      const li = createEl("li", "card-item");
+      const meta = createEl("div", "card-item-meta");
+      const dateStr = item.completedAt ? ` · ${formatDate(item.completedAt)}` : "";
+      meta.appendChild(createEl("span", "", `${CATEGORY_LABELS[item.category] || ""}${dateStr}`));
 
-      const meta = document.createElement("div");
-      meta.className = "card-item-meta";
-
-      const leftSpan = document.createElement("span");
-      leftSpan.textContent =
-        (CATEGORY_LABELS[item.category] || "") +
-        (item.completedAt ? " · " + formatDate(item.completedAt) : "");
-      meta.appendChild(leftSpan);
-
-      const badges = document.createElement("div");
-      badges.className = "card-item-badges";
-
+      const badges = createEl("div", "card-item-badges");
       if (item.difficulty && DIFFICULTY_LABELS[item.difficulty]) {
-        const diffBadge = document.createElement("span");
-        diffBadge.className = "card-item-status";
-        diffBadge.textContent = DIFFICULTY_LABELS[item.difficulty];
-        badges.appendChild(diffBadge);
+        badges.appendChild(createEl("span", "card-item-status", DIFFICULTY_LABELS[item.difficulty]));
       }
-
-      const doneBadge = document.createElement("span");
-      doneBadge.className = "card-item-status is-done";
-      doneBadge.textContent =
-        item.category === "challenge" ? "Gemacht" : "Reflektiert";
-      badges.appendChild(doneBadge);
-
+      badges.appendChild(
+        createEl(
+          "span",
+          "card-item-status is-done",
+          item.category === "challenge" ? "Gemacht" : "Reflektiert"
+        )
+      );
       meta.appendChild(badges);
 
-      const textP = document.createElement("p");
-      textP.className = "card-item-text";
-      textP.textContent = item.text;
-
       li.appendChild(meta);
-      li.appendChild(textP);
-
+      li.appendChild(createEl("p", "card-item-text", item.text));
       if (item.note && item.note.trim()) {
-        const noteP = document.createElement("p");
-        noteP.className = "card-item-note";
-        noteP.textContent = item.note.trim();
-        li.appendChild(noteP);
+        li.appendChild(createEl("p", "card-item-note", item.note.trim()));
       }
-
-      historyListEl.appendChild(li);
+      fragment.appendChild(li);
     });
+
+    dom.historyList.replaceChildren(fragment);
   }
 
-  // Theme management (auto-follows system preference, with manual override)
-  const colorSchemeMedia =
-    window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
-
-  function getSystemTheme() {
-    return colorSchemeMedia && colorSchemeMedia.matches ? "dark" : "light";
-  }
-
-  function initTheme() {
-    const saved = localStorage.getItem(THEME_KEY);
-    if (saved === "dark" || saved === "light") {
-      applyTheme(saved);
-    } else {
-      applyTheme(getSystemTheme());
-    }
-
-    if (colorSchemeMedia) {
-      const onSystemThemeChange = function (event) {
-        // When the OS switches automatically, follow the system and clear stale manual override
-        localStorage.removeItem(THEME_KEY);
-        applyTheme(event.matches ? "dark" : "light");
-      };
-      if (typeof colorSchemeMedia.addEventListener === "function") {
-        colorSchemeMedia.addEventListener("change", onSystemThemeChange);
-      } else if (typeof colorSchemeMedia.addListener === "function") {
-        colorSchemeMedia.addListener(onSystemThemeChange);
-      }
-    }
-  }
-
-  function applyTheme(theme) {
-    const isDark = theme === "dark";
-    document.documentElement.setAttribute("data-theme", theme);
-    iconMoon.hidden = isDark;
-    iconSun.hidden = !isDark;
-    themeToggleBtn.setAttribute(
-      "aria-label",
-      isDark ? "Hellen Modus aktivieren" : "Dunklen Modus aktivieren"
-    );
-    themeToggleBtn.setAttribute(
-      "title",
-      isDark ? "Heller Modus" : "Dunkler Modus"
-    );
-    if (themeColorMeta) {
-      themeColorMeta.setAttribute("content", THEME_COLORS[theme] || THEME_COLORS.light);
-    }
-  }
-
-  function toggleTheme() {
-    const current = document.documentElement.getAttribute("data-theme");
-    const next = current === "dark" ? "light" : "dark";
-    if (next === getSystemTheme()) {
-      localStorage.removeItem(THEME_KEY);
-    } else {
-      localStorage.setItem(THEME_KEY, next);
-    }
-    applyTheme(next);
-  }
-
-  // Management panel
+  // =========================================================================
+  // 9. Management Panel & Sync/Backup UI
+  // =========================================================================
   function openManager() {
-    backupFeedbackEl.textContent = "";
+    dom.backupFeedback.textContent = "";
     renderManagerList();
-    managerBackdrop.hidden = false;
-    managerPanel.hidden = false;
-    closeManagerBtn.focus();
+    dom.managerBackdrop.hidden = false;
+    dom.managerPanel.hidden = false;
+    syncModalScrollLock();
+    dom.closeManagerBtn.focus();
   }
 
   function closeManager() {
-    managerBackdrop.hidden = true;
-    managerPanel.hidden = true;
-    openManagerBtn.focus();
+    dom.managerBackdrop.hidden = true;
+    dom.managerPanel.hidden = true;
+    syncModalScrollLock();
+    dom.openManagerBtn.focus();
   }
 
   function renderManagerList() {
-    const listFilter = managerFilterSelect.value;
-    const cards = getCardsByCategory(listFilter);
-    cardsCountEl.textContent = String(cards.length);
-    cardsListEl.innerHTML = "";
+    const cards = getCardsByCategory(dom.managerFilter.value);
+    dom.cardsCount.textContent = String(cards.length);
 
     if (cards.length === 0) {
-      const emptyItem = document.createElement("li");
-      emptyItem.className = "list-empty";
-      emptyItem.textContent = "Keine Karten in dieser Ansicht.";
-      cardsListEl.appendChild(emptyItem);
+      dom.cardsList.replaceChildren(
+        createEl("li", "list-empty", "Keine Karten in dieser Ansicht.")
+      );
       return;
     }
 
-    cards.forEach(function (card) {
+    // Precompute reflection counts in O(M) instead of O(N*M)
+    const reflectionCounts = new Map();
+    state.history.forEach((h) => {
+      if (h.category === "reflection" && h.cardId) {
+        reflectionCounts.set(h.cardId, (reflectionCounts.get(h.cardId) || 0) + 1);
+      }
+    });
+
+    const fragment = document.createDocumentFragment();
+    cards.forEach((card) => {
       const completed = state.completedChallenges[card.id];
       const draft = state.drafts[card.id];
-      const li = document.createElement("li");
-      li.className = "card-item";
+      const li = createEl("li", "card-item");
 
-      const meta = document.createElement("div");
-      meta.className = "card-item-meta";
+      const meta = createEl("div", "card-item-meta");
+      meta.appendChild(createEl("span", "", CATEGORY_LABELS[card.category] || ""));
 
-      const catSpan = document.createElement("span");
-      catSpan.textContent = CATEGORY_LABELS[card.category] || "";
-      meta.appendChild(catSpan);
-
-      const statusSpan = document.createElement("span");
-      statusSpan.className = "card-item-status";
+      const statusSpan = createEl("span", "card-item-status");
       if (card.category === "challenge") {
         if (completed) {
           statusSpan.classList.add("is-done");
           statusSpan.textContent = completed.difficulty
-            ? "Gemacht · " + DIFFICULTY_LABELS[completed.difficulty]
+            ? `Gemacht · ${DIFFICULTY_LABELS[completed.difficulty]}`
             : "Gemacht";
         } else {
           statusSpan.textContent = "Im Stapel";
         }
       } else {
-        const count = state.history.filter(function (h) {
-          return h.cardId === card.id;
-        }).length;
-        statusSpan.textContent =
-          count > 0 ? count + "x reflektiert" : "Wiederholbar";
+        const count = reflectionCounts.get(card.id) || 0;
+        statusSpan.textContent = count > 0 ? `${count}x reflektiert` : "Wiederholbar";
       }
       meta.appendChild(statusSpan);
 
-      const textP = document.createElement("p");
-      textP.className = "card-item-text";
-      textP.textContent = card.text;
-
       li.appendChild(meta);
-      li.appendChild(textP);
+      li.appendChild(createEl("p", "card-item-text", card.text));
 
-      const displayNote =
-        (completed && completed.note) || (draft && draft.note) || "";
+      const displayNote = (completed && completed.note) || (draft && draft.note) || "";
       if (displayNote.trim()) {
-        const noteP = document.createElement("p");
-        noteP.className = "card-item-note";
-        noteP.textContent = displayNote.trim();
-        li.appendChild(noteP);
+        li.appendChild(createEl("p", "card-item-note", displayNote.trim()));
       }
 
-      const actions = document.createElement("div");
-      actions.className = "card-item-actions";
-
-      const showBtn = document.createElement("button");
+      const actions = createEl("div", "card-item-actions");
+      const showBtn = createEl("button", "item-action-btn", "Anzeigen");
       showBtn.type = "button";
-      showBtn.className = "item-action-btn";
-      showBtn.textContent = "Anzeigen";
-      showBtn.addEventListener("click", function () {
+      showBtn.addEventListener("click", () => {
         if (card.category === "challenge") {
-          // Bring card to front of challenge queue (re-open if completed)
           delete state.completedChallenges[card.id];
-          state.challengeQueue = [card.id].concat(
-            state.challengeQueue.filter(function (id) {
-              return id !== card.id;
-            })
-          );
+          state.challengeQueue = [
+            card.id,
+            ...state.challengeQueue.filter((id) => id !== card.id)
+          ];
           if (activeMode === "reflection") {
             setActiveMode("challenge", false);
           } else if (activeMode === "rhythm") {
@@ -1527,34 +1362,25 @@
         closeManager();
       });
 
-      const deleteBtn = document.createElement("button");
+      const deleteBtn = createEl("button", "item-action-btn", "Löschen");
       deleteBtn.type = "button";
-      deleteBtn.className = "item-action-btn";
-      deleteBtn.textContent = "Löschen";
-      deleteBtn.addEventListener("click", function () {
-        deleteCard(card.id);
-      });
+      deleteBtn.addEventListener("click", () => deleteCard(card.id));
 
-      actions.appendChild(showBtn);
-      actions.appendChild(deleteBtn);
+      actions.append(showBtn, deleteBtn);
       li.appendChild(actions);
-
-      cardsListEl.appendChild(li);
+      fragment.appendChild(li);
     });
+
+    dom.cardsList.replaceChildren(fragment);
   }
 
   function deleteCard(cardId) {
-    state.cards = state.cards.filter(function (card) {
-      return card.id !== cardId;
-    });
-    state.challengeQueue = state.challengeQueue.filter(function (id) {
-      return id !== cardId;
-    });
+    hideUndoBar();
+    state.cards = state.cards.filter((card) => card.id !== cardId);
+    state.challengeQueue = state.challengeQueue.filter((id) => id !== cardId);
     delete state.completedChallenges[cardId];
     delete state.drafts[cardId];
-    if (state.currentReflectionId === cardId) {
-      pickNextReflection(false);
-    }
+    if (state.currentReflectionId === cardId) pickNextReflection(false);
     state.deleted[cardId] = new Date().toISOString();
     saveState();
     renderMainCard(false);
@@ -1562,140 +1388,43 @@
   }
 
   function setActiveMode(mode, shouldRender) {
+    if (isAnimatingSwipe) return;
     activeMode = mode;
-    filterButtons.forEach(function (btn) {
+    dom.filterButtons.forEach((btn) => {
       const isActive = btn.dataset.filter === mode;
       btn.classList.toggle("is-active", isActive);
-      btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+      btn.setAttribute("aria-pressed", String(isActive));
     });
-    if (shouldRender) {
-      renderMainCard(true);
-    }
-  }
-
-  // Base64URL + Compression helpers for 1-click Sync-Link
-  function bytesToBase64Url(bytes) {
-    let binary = "";
-    const chunkSize = 0x8000;
-    for (let i = 0; i < bytes.length; i += chunkSize) {
-      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
-    }
-    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  }
-
-  function base64UrlToBytes(str) {
-    let base64 = str.replace(/-/g, "+").replace(/_/g, "/");
-    while (base64.length % 4 !== 0) {
-      base64 += "=";
-    }
-    const binary = atob(base64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return bytes;
-  }
-
-  async function readStreamToUint8Array(stream) {
-    const response = new Response(stream);
-    const buffer = await response.arrayBuffer();
-    return new Uint8Array(buffer);
-  }
-
-  function buildExportPayload() {
-    return {
-      version: 3,
-      exportedAt: new Date().toISOString(),
-      cards: state.cards,
-      challengeQueue: state.challengeQueue,
-      completedChallenges: state.completedChallenges,
-      rhythmStep: state.rhythmStep,
-      currentReflectionId: state.currentReflectionId,
-      drafts: state.drafts,
-      history: state.history,
-      deleted: state.deleted
-    };
-  }
-
-  async function encodeSyncPayload(stateObj) {
-    const json = JSON.stringify({
-      version: 3,
-      cards: stateObj.cards,
-      challengeQueue: stateObj.challengeQueue,
-      completedChallenges: stateObj.completedChallenges,
-      rhythmStep: stateObj.rhythmStep,
-      currentReflectionId: stateObj.currentReflectionId,
-      drafts: stateObj.drafts,
-      history: stateObj.history,
-      deleted: stateObj.deleted
-    });
-    const rawBytes = new TextEncoder().encode(json);
-
-    if (typeof CompressionStream === "function") {
-      const cs = new CompressionStream("deflate-raw");
-      const writer = cs.writable.getWriter();
-      writer.write(rawBytes);
-      writer.close();
-      const compressed = await readStreamToUint8Array(cs.readable);
-      return "z." + bytesToBase64Url(compressed);
-    }
-
-    return "u." + bytesToBase64Url(rawBytes);
-  }
-
-  async function decodeSyncPayload(encoded) {
-    const mode = encoded.slice(0, 2);
-    const body = encoded.slice(2);
-    const bytes = base64UrlToBytes(body);
-    let plainBytes = bytes;
-
-    if (mode === "z.") {
-      if (typeof DecompressionStream !== "function") {
-        throw new Error("Komprimierter Link wird von diesem Browser nicht unterstützt.");
-      }
-      const ds = new DecompressionStream("deflate-raw");
-      const writer = ds.writable.getWriter();
-      writer.write(bytes);
-      writer.close();
-      plainBytes = await readStreamToUint8Array(ds.readable);
-    } else if (mode !== "u.") {
-      throw new Error("Unbekanntes Link-Format.");
-    }
-
-    const json = new TextDecoder().decode(plainBytes);
-    return normalizeState(JSON.parse(json));
+    if (shouldRender) renderMainCard(true);
   }
 
   function exportStateAsJson() {
-    const payload = buildExportPayload();
+    const payload = serializeState(state, true);
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: "application/json"
     });
     const url = URL.createObjectURL(blob);
-    const datePart = new Date().toISOString().slice(0, 10);
     const link = document.createElement("a");
     link.href = url;
-    link.download = "impulskarten-stand-" + datePart + ".json";
+    link.download = `impulskarten-stand-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(link);
     link.click();
-    document.body.removeChild(link);
+    link.remove();
     URL.revokeObjectURL(url);
-
-    backupFeedbackEl.textContent = "Stand wurde als JSON exportiert.";
+    dom.backupFeedback.textContent = "Stand wurde als JSON exportiert.";
   }
 
   async function shareCurrentState() {
-    backupFeedbackEl.textContent = "";
+    dom.backupFeedback.textContent = "";
     const isHttp =
       window.location.protocol === "https:" || window.location.protocol === "http:";
 
     try {
       if (isHttp) {
         const encoded = await encodeSyncPayload(state);
-        const baseUrl = window.location.href.split("#")[0];
-        const shareUrl = baseUrl + SYNC_HASH_PREFIX + encoded;
+        const shareUrl = `${window.location.href.split("#")[0]}${CONFIG.SYNC_HASH_PREFIX}${encoded}`;
 
-        if (shareUrl.length <= MAX_SYNC_URL_LENGTH) {
+        if (shareUrl.length <= CONFIG.MAX_SYNC_URL_LENGTH) {
           if (navigator.share) {
             try {
               await navigator.share({
@@ -1703,49 +1432,41 @@
                 text: "Aktueller Stand für Impulskarten",
                 url: shareUrl
               });
-              backupFeedbackEl.textContent = "Sync-Link geteilt.";
+              dom.backupFeedback.textContent = "Sync-Link geteilt.";
               return;
             } catch (shareErr) {
-              if (shareErr && shareErr.name === "AbortError") {
-                return;
-              }
+              if (shareErr && shareErr.name === "AbortError") return;
             }
           }
 
           if (navigator.clipboard && navigator.clipboard.writeText) {
             await navigator.clipboard.writeText(shareUrl);
-            backupFeedbackEl.textContent =
+            dom.backupFeedback.textContent =
               "Sync-Link in die Zwischenablage kopiert. Auf dem anderen Gerät einfach öffnen.";
             return;
           }
         }
       }
 
-      const jsonText = JSON.stringify(buildExportPayload(), null, 2);
-      const datePart = new Date().toISOString().slice(0, 10);
-      const fileName = "impulskarten-stand-" + datePart + ".json";
+      const jsonText = JSON.stringify(serializeState(state, true), null, 2);
+      const fileName = `impulskarten-stand-${new Date().toISOString().slice(0, 10)}.json`;
 
       if (typeof File === "function" && navigator.canShare && navigator.share) {
         const file = new File([jsonText], fileName, { type: "application/json" });
         if (navigator.canShare({ files: [file] })) {
           try {
-            await navigator.share({
-              title: "Impulskarten-Stand",
-              files: [file]
-            });
-            backupFeedbackEl.textContent = "Stand als JSON-Datei geteilt.";
+            await navigator.share({ title: "Impulskarten-Stand", files: [file] });
+            dom.backupFeedback.textContent = "Stand als JSON-Datei geteilt.";
             return;
           } catch (fileShareErr) {
-            if (fileShareErr && fileShareErr.name === "AbortError") {
-              return;
-            }
+            if (fileShareErr && fileShareErr.name === "AbortError") return;
           }
         }
       }
 
       exportStateAsJson();
-    } catch (err) {
-      backupFeedbackEl.textContent =
+    } catch {
+      dom.backupFeedback.textContent =
         "Teilen nicht möglich – bitte stattdessen „JSON exportieren“ nutzen.";
     }
   }
@@ -1753,50 +1474,39 @@
   function formatMergeFeedback(stats) {
     const parts = [];
     if (stats.addedCards > 0) {
-      parts.push(
-        stats.addedCards + (stats.addedCards === 1 ? " neue Karte" : " neue Karten")
-      );
+      parts.push(`${stats.addedCards} ${stats.addedCards === 1 ? "neue Karte" : "neue Karten"}`);
     }
     if (stats.removedCards > 0) {
       parts.push(
-        stats.removedCards +
-          (stats.removedCards === 1 ? " gelöschte Karte" : " gelöschte Karten")
+        `${stats.removedCards} ${stats.removedCards === 1 ? "gelöschte Karte" : "gelöschte Karten"}`
       );
     }
     if (stats.updatedEntries > 0) {
       parts.push(
-        stats.updatedEntries +
-          (stats.updatedEntries === 1 ? " neuer Eintrag" : " neue Einträge")
+        `${stats.updatedEntries} ${stats.updatedEntries === 1 ? "neuer Eintrag" : "neue Einträge"}`
       );
     }
-    if (parts.length === 0) {
-      return "Stand war bereits aktuell.";
-    }
-    return "Zusammengeführt: " + parts.join(", ") + ".";
+    return parts.length === 0
+      ? "Stand war bereits aktuell."
+      : `Zusammengeführt: ${parts.join(", ")}.`;
   }
 
   function openSyncDialog(incomingState) {
     pendingSyncState = incomingState;
     const cardCount = incomingState.cards.length;
     const historyCount = incomingState.history.length;
-    syncDialogSummary.textContent =
-      "Der geteilte Link enthält " +
-      cardCount +
-      (cardCount === 1 ? " Karte" : " Karten") +
-      " und " +
-      historyCount +
-      (historyCount === 1 ? " absolvierten Eintrag" : " absolvierte Einträge") +
-      ". Bestehende Daten bleiben erhalten; neuere Änderungen werden ergänzt.";
-
-    syncBackdrop.hidden = false;
-    syncDialog.hidden = false;
-    confirmSyncBtn.focus();
+    dom.syncDialogSummary.textContent = `Der geteilte Link enthält ${cardCount} ${cardCount === 1 ? "Karte" : "Karten"} und ${historyCount} ${historyCount === 1 ? "absolvierten Eintrag" : "absolvierte Einträge"}. Bestehende Daten bleiben erhalten; neuere Änderungen werden ergänzt.`;
+    dom.syncBackdrop.hidden = false;
+    dom.syncDialog.hidden = false;
+    syncModalScrollLock();
+    dom.confirmSyncBtn.focus();
   }
 
   function closeSyncDialog() {
     pendingSyncState = null;
-    syncBackdrop.hidden = true;
-    syncDialog.hidden = true;
+    dom.syncBackdrop.hidden = true;
+    dom.syncDialog.hidden = true;
+    syncModalScrollLock();
   }
 
   function confirmSyncMerge() {
@@ -1809,70 +1519,116 @@
     saveState();
     closeSyncDialog();
     renderMainCard(false);
-    renderManagerList();
-    backupFeedbackEl.textContent = formatMergeFeedback(result.stats);
+    if (!dom.managerPanel.hidden) renderManagerList();
+    dom.backupFeedback.textContent = formatMergeFeedback(result.stats);
   }
 
   async function checkIncomingSyncHash() {
     const hash = window.location.hash || "";
-    if (!hash.startsWith(SYNC_HASH_PREFIX)) {
-      return;
-    }
+    if (!hash.startsWith(CONFIG.SYNC_HASH_PREFIX)) return;
 
-    const encoded = hash.slice(SYNC_HASH_PREFIX.length).trim();
+    const encoded = hash.slice(CONFIG.SYNC_HASH_PREFIX.length).trim();
     if (window.history && window.history.replaceState) {
-      window.history.replaceState(
-        null,
-        "",
-        window.location.pathname + window.location.search
-      );
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
     } else {
       window.location.hash = "";
     }
-
-    if (!encoded) {
-      return;
-    }
+    if (!encoded) return;
 
     try {
       const incoming = await decodeSyncPayload(encoded);
       openSyncDialog(incoming);
-    } catch (err) {
+    } catch {
       openManager();
-      backupFeedbackEl.textContent =
+      dom.backupFeedback.textContent =
         "Der Sync-Link konnte nicht gelesen werden (ungültiges oder unvollständiges Format).";
     }
   }
 
   function handleImportFile(event) {
     const file = event.target.files && event.target.files[0];
-    if (!file) {
+    if (!file) return;
+
+    if (file.size > CONFIG.MAX_IMPORT_BYTES) {
+      dom.backupFeedback.textContent = "Import fehlgeschlagen: Datei ist zu groß (max. 2 MB).";
+      dom.importFileInput.value = "";
       return;
     }
 
     const reader = new FileReader();
-    reader.onload = function () {
+    reader.onload = () => {
       try {
-        const parsed = JSON.parse(String(reader.result));
-        const normalized = normalizeState(parsed);
+        const normalized = normalizeState(JSON.parse(String(reader.result)));
         const result = mergeStates(state, normalized);
         state = result.state;
         saveState();
         renderMainCard(false);
         renderManagerList();
-        backupFeedbackEl.textContent = formatMergeFeedback(result.stats);
-      } catch (err) {
-        backupFeedbackEl.textContent =
+        dom.backupFeedback.textContent = formatMergeFeedback(result.stats);
+      } catch {
+        dom.backupFeedback.textContent =
           "Import fehlgeschlagen: Bitte eine gültige JSON-Datei wählen.";
       } finally {
-        importFileInput.value = "";
+        dom.importFileInput.value = "";
       }
     };
-    reader.onerror = function () {
-      backupFeedbackEl.textContent = "Datei konnte nicht gelesen werden.";
-      importFileInput.value = "";
+    reader.onerror = () => {
+      dom.backupFeedback.textContent = "Datei konnte nicht gelesen werden.";
+      dom.importFileInput.value = "";
     };
     reader.readAsText(file);
+  }
+
+  // =========================================================================
+  // 10. Theme & Service Worker
+  // =========================================================================
+  const colorSchemeMedia = window.matchMedia
+    ? window.matchMedia("(prefers-color-scheme: dark)")
+    : null;
+
+  const getSystemTheme = () => (colorSchemeMedia && colorSchemeMedia.matches ? "dark" : "light");
+
+  function applyTheme(theme) {
+    const isDark = theme === "dark";
+    document.documentElement.setAttribute("data-theme", theme);
+    dom.iconMoon.hidden = isDark;
+    dom.iconSun.hidden = !isDark;
+    dom.themeToggleBtn.setAttribute(
+      "aria-label",
+      isDark ? "Hellen Modus aktivieren" : "Dunklen Modus aktivieren"
+    );
+    dom.themeToggleBtn.setAttribute("title", isDark ? "Heller Modus" : "Dunkler Modus");
+    if (dom.themeColorMeta) {
+      dom.themeColorMeta.setAttribute("content", THEME_COLORS[theme] || THEME_COLORS.light);
+    }
+  }
+
+  function initTheme() {
+    const saved = localStorage.getItem(CONFIG.THEME_KEY);
+    applyTheme(saved === "dark" || saved === "light" ? saved : getSystemTheme());
+
+    if (colorSchemeMedia) {
+      const onSystemChange = (event) => {
+        localStorage.removeItem(CONFIG.THEME_KEY);
+        applyTheme(event.matches ? "dark" : "light");
+      };
+      if (typeof colorSchemeMedia.addEventListener === "function") {
+        colorSchemeMedia.addEventListener("change", onSystemChange);
+      } else if (typeof colorSchemeMedia.addListener === "function") {
+        colorSchemeMedia.addListener(onSystemChange);
+      }
+    }
+  }
+
+  function toggleTheme() {
+    const current = document.documentElement.getAttribute("data-theme");
+    const next = current === "dark" ? "light" : "dark";
+    if (next === getSystemTheme()) {
+      localStorage.removeItem(CONFIG.THEME_KEY);
+    } else {
+      localStorage.setItem(CONFIG.THEME_KEY, next);
+    }
+    applyTheme(next);
   }
 
   function registerServiceWorker() {
@@ -1882,158 +1638,144 @@
       window.location.hostname === "127.0.0.1";
 
     if ("serviceWorker" in navigator && isSecureOrLocal) {
-      window.addEventListener("load", function () {
-        navigator.serviceWorker.register("./sw.js").catch(function () {
-          // Ignore SW registration errors silently
-        });
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
       });
     }
   }
 
-  // Event listeners
-  filterButtons.forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      setActiveMode(btn.dataset.filter, true);
-    });
-  });
-
-  themeToggleBtn.addEventListener("click", toggleTheme);
-
-  difficultyButtons.forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      const card = getActiveCard();
-      if (!card || card.category !== "challenge") {
-        return;
+  // =========================================================================
+  // 11. Event Binding & Bootstrap
+  // =========================================================================
+  function bindEvents() {
+    dom.cardDisplay.addEventListener("animationend", (event) => {
+      if (event.animationName === "cardTextFade" || event.animationName === "cardEnter") {
+        dom.cardDisplay.classList.remove("is-entering", "is-undo-entering");
       }
-      const clicked = btn.dataset.difficulty;
-      const existing = state.drafts[card.id];
-      const nextDiff =
-        existing && existing.difficulty === clicked ? null : clicked;
-      updateDraft(card.id, { difficulty: nextDiff });
+    });
 
-      difficultyButtons.forEach(function (b) {
-        const isSelected = b.dataset.difficulty === nextDiff;
-        b.classList.toggle("is-selected", isSelected);
-        b.setAttribute("aria-pressed", isSelected ? "true" : "false");
+    dom.filterButtons.forEach((btn) => {
+      btn.addEventListener("click", () => setActiveMode(btn.dataset.filter, true));
+    });
+
+    dom.themeToggleBtn.addEventListener("click", toggleTheme);
+
+    dom.difficultyButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const card = getActiveCard();
+        if (!card || card.category !== "challenge") return;
+        const clicked = btn.dataset.difficulty;
+        const existing = state.drafts[card.id];
+        const nextDiff = existing && existing.difficulty === clicked ? null : clicked;
+        updateDraft(card.id, { difficulty: nextDiff });
+
+        dom.difficultyButtons.forEach((b) => {
+          const isSelected = b.dataset.difficulty === nextDiff;
+          b.classList.toggle("is-selected", isSelected);
+          b.setAttribute("aria-pressed", String(isSelected));
+        });
       });
     });
-  });
 
-  toggleNoteBtn.addEventListener("click", function () {
-    const isCurrentlyHidden = noteBox.hidden;
-    setNoteExpanded(isCurrentlyHidden);
-    if (isCurrentlyHidden) {
-      cardNoteInput.focus();
-    }
-  });
+    dom.toggleNoteBtn.addEventListener("click", () => {
+      const opening = dom.noteBox.hidden;
+      setNoteExpanded(opening);
+      if (opening) dom.cardNoteInput.focus();
+    });
 
-  cardNoteInput.addEventListener("input", function () {
-    const card = getActiveCard();
-    if (!card) {
-      return;
-    }
-    updateDraft(card.id, { note: cardNoteInput.value });
-    noteFeedbackEl.textContent = "Gespeichert";
-    window.clearTimeout(noteFeedbackTimer);
-    noteFeedbackTimer = window.setTimeout(function () {
-      noteFeedbackEl.textContent = "";
-    }, 1300);
-  });
+    dom.cardNoteInput.addEventListener("input", () => {
+      const card = getActiveCard();
+      if (!card) return;
+      updateDraft(card.id, { note: dom.cardNoteInput.value });
+      dom.noteFeedback.textContent = "Gespeichert";
+      window.clearTimeout(timers.noteFeedback);
+      timers.noteFeedback = window.setTimeout(() => {
+        dom.noteFeedback.textContent = "";
+      }, 1300);
+    });
 
-  restartChallengesBtn.addEventListener("click", restartChallengeRound);
-  undoBtn.addEventListener("click", performUndo);
+    dom.restartChallengesBtn.addEventListener("click", restartChallengeRound);
+    dom.undoBtn.addEventListener("click", performUndo);
 
-  openProgressBtn.addEventListener("click", openProgress);
-  closeProgressBtn.addEventListener("click", closeProgress);
-  progressBackdrop.addEventListener("click", closeProgress);
-  historyFilterSelect.addEventListener("change", renderProgressPanel);
-  resetProgressBtn.addEventListener("click", function () {
-    resetProgressBtn.hidden = true;
-    resetConfirmBox.hidden = false;
-  });
-  cancelResetBtn.addEventListener("click", function () {
-    resetConfirmBox.hidden = true;
-    resetProgressBtn.hidden = false;
-  });
-  confirmResetBtn.addEventListener("click", resetAllProgress);
+    dom.openProgressBtn.addEventListener("click", openProgress);
+    dom.closeProgressBtn.addEventListener("click", closeProgress);
+    dom.progressBackdrop.addEventListener("click", closeProgress);
+    dom.historyFilter.addEventListener("change", renderProgressPanel);
+    dom.resetProgressBtn.addEventListener("click", () => {
+      dom.resetProgressBtn.hidden = true;
+      dom.resetConfirmBox.hidden = false;
+    });
+    dom.cancelResetBtn.addEventListener("click", () => {
+      dom.resetConfirmBox.hidden = true;
+      dom.resetProgressBtn.hidden = false;
+    });
+    dom.confirmResetBtn.addEventListener("click", resetAllProgress);
 
-  openManagerBtn.addEventListener("click", openManager);
-  closeManagerBtn.addEventListener("click", closeManager);
-  managerBackdrop.addEventListener("click", closeManager);
+    dom.openManagerBtn.addEventListener("click", openManager);
+    dom.closeManagerBtn.addEventListener("click", closeManager);
+    dom.managerBackdrop.addEventListener("click", closeManager);
 
-  confirmSyncBtn.addEventListener("click", confirmSyncMerge);
-  cancelSyncBtn.addEventListener("click", closeSyncDialog);
-  syncBackdrop.addEventListener("click", closeSyncDialog);
+    dom.confirmSyncBtn.addEventListener("click", confirmSyncMerge);
+    dom.cancelSyncBtn.addEventListener("click", closeSyncDialog);
+    dom.syncBackdrop.addEventListener("click", closeSyncDialog);
 
-  document.addEventListener("keydown", function (event) {
-    if (event.key === "Escape") {
-      if (!syncDialog.hidden) {
-        closeSyncDialog();
-      } else if (!progressPanel.hidden) {
-        closeProgress();
-      } else if (!managerPanel.hidden) {
-        closeManager();
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        if (!dom.syncDialog.hidden) closeSyncDialog();
+        else if (!dom.progressPanel.hidden) closeProgress();
+        else if (!dom.managerPanel.hidden) closeManager();
+        return;
       }
-      return;
-    }
 
-    // Keyboard arrow support as companion to swiping when no modal or input is focused
-    const isModalOpen =
-      !syncDialog.hidden || !progressPanel.hidden || !managerPanel.hidden;
-    const isTyping =
-      document.activeElement &&
-      /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
-    if (isModalOpen || isTyping) {
-      return;
-    }
-    if (event.key === "ArrowRight") {
-      animateCardAction("right");
-    } else if (event.key === "ArrowLeft") {
-      animateCardAction("left");
-    }
-  });
+      const isModalOpen =
+        !dom.syncDialog.hidden || !dom.progressPanel.hidden || !dom.managerPanel.hidden;
+      const isTyping =
+        document.activeElement &&
+        /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+      if (isModalOpen || isTyping) return;
 
-  addCardForm.addEventListener("submit", function (event) {
-    event.preventDefault();
-    const text = newCardTextInput.value.trim();
-    if (!text) {
-      return;
-    }
+      if (event.key === "ArrowRight") animateCardAction("right");
+      else if (event.key === "ArrowLeft") animateCardAction("left");
+    });
 
-    const category =
-      newCardCategorySelect.value === "reflection" ? "reflection" : "challenge";
-    const newCard = {
-      id: "custom-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
-      category: category,
-      text: text,
-      updatedAt: new Date().toISOString()
-    };
+    dom.addCardForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const text = dom.newCardText.value.trim();
+      if (!text) return;
 
-    state.cards.unshift(newCard);
-    delete state.deleted[newCard.id];
-    if (category === "challenge") {
-      state.challengeQueue.unshift(newCard.id);
-    } else if (!state.currentReflectionId) {
-      state.currentReflectionId = newCard.id;
-    }
-    saveState();
+      const category =
+        dom.newCardCategory.value === "reflection" ? "reflection" : "challenge";
+      const newCard = {
+        id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        category,
+        text,
+        updatedAt: new Date().toISOString()
+      };
 
-    newCardTextInput.value = "";
-    renderManagerList();
-    renderMainCard(false);
-  });
+      state.cards.unshift(newCard);
+      delete state.deleted[newCard.id];
+      if (category === "challenge") {
+        state.challengeQueue.unshift(newCard.id);
+      } else if (!state.currentReflectionId) {
+        state.currentReflectionId = newCard.id;
+      }
+      saveState();
 
-  managerFilterSelect.addEventListener("change", renderManagerList);
-  shareSyncBtn.addEventListener("click", shareCurrentState);
-  exportBtn.addEventListener("click", exportStateAsJson);
-  importBtn.addEventListener("click", function () {
-    importFileInput.click();
-  });
-  importFileInput.addEventListener("change", handleImportFile);
-  window.addEventListener("hashchange", checkIncomingSyncHash);
+      dom.newCardText.value = "";
+      renderManagerList();
+      renderMainCard(false);
+    });
 
-  // Initialize
+    dom.managerFilter.addEventListener("change", renderManagerList);
+    dom.shareSyncBtn.addEventListener("click", shareCurrentState);
+    dom.exportBtn.addEventListener("click", exportStateAsJson);
+    dom.importBtn.addEventListener("click", () => dom.importFileInput.click());
+    dom.importFileInput.addEventListener("change", handleImportFile);
+    window.addEventListener("hashchange", checkIncomingSyncHash);
+  }
+
   initTheme();
+  bindEvents();
   initSwipeGestures();
   renderMainCard(false);
   registerServiceWorker();
