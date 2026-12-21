@@ -19,9 +19,19 @@
 
   const DIFFICULTY_LABELS = {
     leicht: "Leicht",
-    mittel: "Mittel",
+    angemessen: "Angemessen",
     fordernd: "Fordernd"
   };
+
+  function normalizeDifficulty(value) {
+    if (value === "mittel") {
+      return "angemessen";
+    }
+    if (value && Object.prototype.hasOwnProperty.call(DIFFICULTY_LABELS, value)) {
+      return value;
+    }
+    return null;
+  }
 
   let state = loadState();
   let activeMode = "rhythm"; // "rhythm" | "challenge" | "reflection"
@@ -33,6 +43,8 @@
   const themeColorMeta = document.getElementById("theme-color-meta");
   const filterButtons = document.querySelectorAll(".filter-btn");
   const themeToggleBtn = document.getElementById("theme-toggle-btn");
+  const iconMoon = document.getElementById("icon-moon");
+  const iconSun = document.getElementById("icon-sun");
   const openProgressBtn = document.getElementById("open-progress-btn");
   const closeProgressBtn = document.getElementById("close-progress-btn");
   const progressBackdrop = document.getElementById("progress-backdrop");
@@ -43,30 +55,24 @@
   const managerBackdrop = document.getElementById("manager-backdrop");
   const managerPanel = document.getElementById("manager-panel");
 
-  const rhythmStatusEl = document.getElementById("rhythm-status");
   const swipeBadgeLeft = document.getElementById("swipe-badge-left");
   const swipeBadgeRight = document.getElementById("swipe-badge-right");
   const cardDisplay = document.getElementById("card-display");
   const cardCategoryEl = document.getElementById("card-category");
   const cardStepHintEl = document.getElementById("card-step-hint");
   const cardTextEl = document.getElementById("card-text");
-  const cardScienceHintEl = document.getElementById("card-science-hint");
 
   const interactionArea = document.getElementById("interaction-area");
   const difficultySection = document.getElementById("difficulty-section");
   const difficultyButtons = document.querySelectorAll(".difficulty-btn");
   const toggleNoteBtn = document.getElementById("toggle-note-btn");
+  const toggleNoteLabel = document.getElementById("toggle-note-label");
   const noteBox = document.getElementById("note-box");
   const cardNoteInput = document.getElementById("card-note");
   const noteFeedbackEl = document.getElementById("note-feedback");
 
-  const challengeActions = document.getElementById("challenge-actions");
-  const skipChallengeBtn = document.getElementById("skip-challenge-btn");
-  const completeChallengeBtn = document.getElementById("complete-challenge-btn");
-  const reflectionActions = document.getElementById("reflection-actions");
-  const nextReflectionBtn = document.getElementById("next-reflection-btn");
-  const completeReflectionBtn = document.getElementById("complete-reflection-btn");
-  const swipeHintEl = document.getElementById("swipe-hint");
+  const swipeCueLeft = document.getElementById("swipe-cue-left");
+  const swipeCueRight = document.getElementById("swipe-cue-right");
   const deckCompleteArea = document.getElementById("deck-complete-area");
   const restartChallengesBtn = document.getElementById("restart-challenges-btn");
 
@@ -255,11 +261,7 @@
           return;
         }
         completedChallenges[cardId] = {
-          difficulty:
-            item.difficulty &&
-            Object.prototype.hasOwnProperty.call(DIFFICULTY_LABELS, item.difficulty)
-              ? item.difficulty
-              : null,
+          difficulty: normalizeDifficulty(item.difficulty),
           note: typeof item.note === "string" ? item.note : "",
           completedAt:
             typeof item.completedAt === "string"
@@ -306,11 +308,7 @@
         if (!d || typeof d !== "object") {
           return;
         }
-        const diff =
-          d.difficulty &&
-          Object.prototype.hasOwnProperty.call(DIFFICULTY_LABELS, d.difficulty)
-            ? d.difficulty
-            : null;
+        const diff = normalizeDifficulty(d.difficulty);
         const note = typeof d.note === "string" ? d.note : "";
         if (diff || note.trim()) {
           drafts[cardId] = {
@@ -361,11 +359,7 @@
           cardId: typeof item.cardId === "string" ? item.cardId : "",
           category: item.category === "reflection" ? "reflection" : "challenge",
           text: item.text.trim(),
-          difficulty:
-            item.difficulty &&
-            Object.prototype.hasOwnProperty.call(DIFFICULTY_LABELS, item.difficulty)
-              ? item.difficulty
-              : null,
+          difficulty: normalizeDifficulty(item.difficulty),
           note: typeof item.note === "string" ? item.note : "",
           completedAt:
             typeof item.completedAt === "string"
@@ -610,9 +604,9 @@
     toggleNoteBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
     const hasText = cardNoteInput.value.trim().length > 0;
     if (expanded) {
-      toggleNoteBtn.textContent = "Notiz ausblenden";
+      toggleNoteLabel.textContent = "Notiz ausblenden";
     } else {
-      toggleNoteBtn.textContent = hasText ? "Notiz anzeigen" : "Notiz hinzufügen";
+      toggleNoteLabel.textContent = hasText ? "Notiz anzeigen" : "Notiz hinzufügen";
     }
   }
 
@@ -620,7 +614,6 @@
     const categoryToShow = getActiveCategoryToShow();
     const card = getActiveCard();
     const totalChallenges = getCardsByCategory("challenge").length;
-    const doneChallenges = Object.keys(state.completedChallenges).length;
 
     const update = function () {
       // Reset any swipe transforms
@@ -629,30 +622,12 @@
       swipeBadgeLeft.style.opacity = "0";
       swipeBadgeRight.style.opacity = "0";
 
-      // Rhythm status line
-      if (activeMode === "rhythm") {
-        if (categoryToShow === "challenge") {
-          rhythmStatusEl.textContent =
-            "Schritt 1 von 2: Impuls für den Tag · danach folgt deine Abend-Reflexion";
-        } else {
-          rhythmStatusEl.textContent =
-            "Schritt 2 von 2: Ruhige Reflexion für den Abend";
-        }
-      } else if (activeMode === "challenge") {
-        rhythmStatusEl.textContent =
-          doneChallenges + " von " + totalChallenges + " Challenges gemeistert";
-      } else {
-        rhythmStatusEl.textContent =
-          "Reflexionsfragen bleiben im Stapel und können beliebig wiederholt werden";
-      }
-
       // Empty or completed challenge deck state
       if (!card) {
         cardDisplay.classList.remove("is-swipeable");
         interactionArea.hidden = true;
         cardTextEl.classList.add("card-empty");
         cardStepHintEl.textContent = "";
-        cardScienceHintEl.textContent = "";
 
         if (categoryToShow === "challenge" && totalChallenges > 0) {
           cardCategoryEl.textContent = "Alle Challenges gemeistert";
@@ -683,16 +658,16 @@
       if (card.category === "challenge") {
         const remaining = state.challengeQueue.length;
         cardStepHintEl.textContent =
-          remaining === 1 ? "Noch 1 offen" : "Noch " + remaining + " offen";
-        cardScienceHintEl.textContent =
-          "Lege kurz im Kopf fest, wann heute der passende Moment ist – das erhöht die Umsetzung deutlich.";
+          activeMode === "rhythm"
+            ? "1 / 2 · Tag (" + remaining + " offen)"
+            : remaining === 1
+              ? "Noch 1 offen"
+              : "Noch " + remaining + " offen";
         difficultySection.hidden = false;
-        challengeActions.hidden = false;
-        reflectionActions.hidden = true;
         swipeBadgeLeft.textContent = "Später nochmal";
         swipeBadgeRight.textContent = "Gemacht";
-        swipeHintEl.textContent =
-          "Karte nach rechts wischen für gemacht, nach links zurück in den Stapel.";
+        swipeCueLeft.textContent = "Später";
+        swipeCueRight.textContent = "Gemacht";
         cardNoteInput.placeholder =
           "Optional: Wann heute umsetzen oder wie ist es gelaufen?";
 
@@ -702,16 +677,13 @@
           btn.setAttribute("aria-pressed", isSelected ? "true" : "false");
         });
       } else {
-        cardStepHintEl.textContent = "Wiederholbar";
-        cardScienceHintEl.textContent =
-          "Kein richtig oder falsch – ein kurzer, ehrlicher Gedanke reicht.";
+        cardStepHintEl.textContent =
+          activeMode === "rhythm" ? "2 / 2 · Abend" : "Wiederholbar";
         difficultySection.hidden = true;
-        challengeActions.hidden = true;
-        reflectionActions.hidden = false;
         swipeBadgeLeft.textContent = "Andere Frage";
         swipeBadgeRight.textContent = "Reflektiert";
-        swipeHintEl.textContent =
-          "Nach rechts wischen zum Abschließen, nach links für eine andere Frage.";
+        swipeCueLeft.textContent = "Andere Frage";
+        swipeCueRight.textContent = "Reflektiert";
         cardNoteInput.placeholder = "Optional: Kurzer Gedanke zu dieser Frage";
       }
 
@@ -1099,8 +1071,18 @@
   }
 
   function applyTheme(theme) {
+    const isDark = theme === "dark";
     document.documentElement.setAttribute("data-theme", theme);
-    themeToggleBtn.textContent = theme === "dark" ? "Hell" : "Dunkel";
+    iconMoon.hidden = isDark;
+    iconSun.hidden = !isDark;
+    themeToggleBtn.setAttribute(
+      "aria-label",
+      isDark ? "Hellen Modus aktivieren" : "Dunklen Modus aktivieren"
+    );
+    themeToggleBtn.setAttribute(
+      "title",
+      isDark ? "Heller Modus" : "Dunkler Modus"
+    );
     if (themeColorMeta) {
       themeColorMeta.setAttribute("content", THEME_COLORS[theme] || THEME_COLORS.light);
     }
@@ -1638,18 +1620,6 @@
     }, 1300);
   });
 
-  skipChallengeBtn.addEventListener("click", function () {
-    animateCardAction("left");
-  });
-  completeChallengeBtn.addEventListener("click", function () {
-    animateCardAction("right");
-  });
-  nextReflectionBtn.addEventListener("click", function () {
-    animateCardAction("left");
-  });
-  completeReflectionBtn.addEventListener("click", function () {
-    animateCardAction("right");
-  });
   restartChallengesBtn.addEventListener("click", restartChallengeRound);
 
   openProgressBtn.addEventListener("click", openProgress);
@@ -1674,6 +1644,22 @@
       } else if (!managerPanel.hidden) {
         closeManager();
       }
+      return;
+    }
+
+    // Keyboard arrow support as companion to swiping when no modal or input is focused
+    const isModalOpen =
+      !syncDialog.hidden || !progressPanel.hidden || !managerPanel.hidden;
+    const isTyping =
+      document.activeElement &&
+      /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+    if (isModalOpen || isTyping) {
+      return;
+    }
+    if (event.key === "ArrowRight") {
+      animateCardAction("right");
+    } else if (event.key === "ArrowLeft") {
+      animateCardAction("left");
     }
   });
 

@@ -23,19 +23,55 @@
       </nav>
 
       <div class="topbar-actions">
-        <button type="button" id="open-progress-btn" class="text-btn">Fortschritt</button>
-        <button type="button" id="open-manager-btn" class="text-btn">Verwalten</button>
-        <button type="button" id="theme-toggle-btn" class="text-btn" aria-label="Farbschema umschalten">Dunkel</button>
+        <button type="button" id="open-progress-btn" class="toolbar-btn">
+          <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 20V10"/>
+            <path d="M12 20V4"/>
+            <path d="M6 20v-6"/>
+          </svg>
+          <span>Fortschritt</span>
+        </button>
+
+        <button type="button" id="open-manager-btn" class="toolbar-btn">
+          <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="4" y1="21" x2="4" y2="14"/>
+            <line x1="4" y1="10" x2="4" y2="3"/>
+            <line x1="12" y1="21" x2="12" y2="12"/>
+            <line x1="12" y1="8" x2="12" y2="3"/>
+            <line x1="20" y1="21" x2="20" y2="16"/>
+            <line x1="20" y1="12" x2="20" y2="3"/>
+            <line x1="2" y1="14" x2="6" y2="14"/>
+            <line x1="10" y1="8" x2="14" y2="8"/>
+            <line x1="18" y1="16" x2="22" y2="16"/>
+          </svg>
+          <span>Verwalten</span>
+        </button>
+
+        <button type="button" id="theme-toggle-btn" class="icon-btn" aria-label="Farbschema umschalten" title="Farbschema umschalten">
+          <svg id="icon-moon" class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+          <svg id="icon-sun" class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2"/>
+            <path d="M12 20v2"/>
+            <path d="m4.93 4.93 1.41 1.41"/>
+            <path d="m17.66 17.66 1.41 1.41"/>
+            <path d="M2 12h2"/>
+            <path d="M20 12h2"/>
+            <path d="m6.34 17.66-1.41 1.41"/>
+            <path d="m19.07 4.93-1.41 1.41"/>
+          </svg>
+        </button>
       </div>
     </header>
 
     <main class="stage">
       <section class="card-shell" aria-live="polite">
-        <div id="rhythm-status" class="rhythm-status"></div>
-
         <div class="card-stack-wrap">
+          <div class="card-stack-back" aria-hidden="true"></div>
           <div id="swipe-badge-left" class="swipe-badge swipe-badge-left" aria-hidden="true">Später nochmal</div>
-          <div id="swipe-badge-right" class="swipe-badge swipe-badge-right" aria-hidden="true">Erledigt</div>
+          <div id="swipe-badge-right" class="swipe-badge swipe-badge-right" aria-hidden="true">Gemacht</div>
 
           <article id="card-display" class="card">
             <div class="card-header-row">
@@ -43,17 +79,16 @@
               <span id="card-step-hint" class="card-step-hint"></span>
             </div>
             <h1 id="card-text" class="card-text"></h1>
-            <p id="card-science-hint" class="card-science-hint"></p>
           </article>
         </div>
 
         <div id="interaction-area" class="interaction-area">
           <!-- Schwierigkeitsgrad (nur für Challenges, vor dem Swipen) -->
           <div id="difficulty-section" class="difficulty-section">
-            <span class="control-label">Wie fordernd wirkt diese Challenge heute?</span>
+            <span class="control-label">Schwierigkeitsgrad</span>
             <div class="difficulty-group" role="group" aria-label="Schwierigkeitsgrad wählen">
               <button type="button" class="difficulty-btn" data-difficulty="leicht" aria-pressed="false">Leicht</button>
-              <button type="button" class="difficulty-btn" data-difficulty="mittel" aria-pressed="false">Mittel</button>
+              <button type="button" class="difficulty-btn" data-difficulty="angemessen" aria-pressed="false">Angemessen</button>
               <button type="button" class="difficulty-btn" data-difficulty="fordernd" aria-pressed="false">Fordernd</button>
             </div>
           </div>
@@ -61,7 +96,11 @@
           <!-- Optionales Notizfeld auf Anfrage -->
           <div class="note-section">
             <button type="button" id="toggle-note-btn" class="note-toggle-btn" aria-expanded="false">
-              Notiz hinzufügen
+              <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 20h9"/>
+                <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>
+              </svg>
+              <span id="toggle-note-label">Notiz hinzufügen</span>
             </button>
             <div id="note-box" class="note-box" hidden>
               <label for="card-note" class="visually-hidden">Notiz zur aktuellen Karte</label>
@@ -76,28 +115,24 @@
             </div>
           </div>
 
-          <!-- Aktionen (ergänzen das Swipen auf Desktop & mobil) -->
-          <div id="challenge-actions" class="swipe-actions">
-            <button type="button" id="skip-challenge-btn" class="action-btn action-btn-secondary">
-              Nicht gemacht
-            </button>
-            <button type="button" id="complete-challenge-btn" class="primary-btn">
-              Gemacht
-            </button>
+          <!-- Dezenter Swipe-Hinweis -->
+          <div id="swipe-cue" class="swipe-cue" aria-hidden="true">
+            <span class="swipe-cue-item">
+              <svg class="cue-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M19 12H5"/>
+                <path d="m12 19-7-7 7-7"/>
+              </svg>
+              <span id="swipe-cue-left">Später</span>
+            </span>
+            <span class="swipe-cue-dot"></span>
+            <span class="swipe-cue-item swipe-cue-right">
+              <span id="swipe-cue-right">Gemacht</span>
+              <svg class="cue-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 12h14"/>
+                <path d="m12 5 7 7-7 7"/>
+              </svg>
+            </span>
           </div>
-
-          <div id="reflection-actions" class="swipe-actions" hidden>
-            <button type="button" id="next-reflection-btn" class="action-btn action-btn-secondary">
-              Andere Frage
-            </button>
-            <button type="button" id="complete-reflection-btn" class="primary-btn">
-              Reflektiert
-            </button>
-          </div>
-
-          <p id="swipe-hint" class="swipe-hint">
-            Tipp: Karte nach rechts wischen für erledigt, nach links für später.
-          </p>
         </div>
 
         <!-- Abschluss-Aktion wenn alle Challenges gemeistert sind -->
@@ -122,7 +157,7 @@
   >
     <div class="panel-header">
       <h2 id="progress-title" class="panel-title">Dein Fortschritt</h2>
-      <button type="button" id="close-progress-btn" class="text-btn">Schließen</button>
+      <button type="button" id="close-progress-btn" class="secondary-btn secondary-btn-compact">Schließen</button>
     </div>
 
     <div class="panel-body">
@@ -181,7 +216,7 @@
   >
     <div class="panel-header">
       <h2 id="manager-title" class="panel-title">Kartenverwaltung</h2>
-      <button type="button" id="close-manager-btn" class="text-btn">Schließen</button>
+      <button type="button" id="close-manager-btn" class="secondary-btn secondary-btn-compact">Schließen</button>
     </div>
 
     <div class="panel-body">
