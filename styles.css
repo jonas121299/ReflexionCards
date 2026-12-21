@@ -25,13 +25,13 @@
   --shadow-card: 0 2px 4px rgba(26, 25, 23, 0.04), 0 14px 34px rgba(26, 25, 23, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.9);
   --backdrop: rgba(26, 25, 23, 0.3);
 
-  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-serif: "Charter", Georgia, "Noto Serif", "Liberation Serif", "Iowan Old Style", serif;
   --radius-sm: 11px;
   --radius-md: 20px;
   --radius-pill: 999px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --transition: 180ms var(--ease);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --transition: 220ms var(--ease);
 }
 
 [data-theme="dark"] {
@@ -79,12 +79,12 @@ body {
 body {
   background-color: var(--bg);
   color: var(--text);
-  font-family: var(--font-sans);
-  font-size: 15px;
+  font-family: var(--font-serif);
+  font-size: 15.5px;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  transition: background-color var(--transition), color var(--transition);
+  transition: background-color 280ms var(--ease), color 280ms var(--ease);
 }
 
 button,
@@ -161,15 +161,26 @@ select:focus-visible {
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
-  padding: 0.42rem 0.9rem;
-  font-size: 0.84rem;
-  font-weight: 500;
+  padding: 0.44rem 0.9rem;
+  font-size: 0.85rem;
+  font-weight: 400;
   color: var(--text-secondary);
-  transition: background-color var(--transition), color var(--transition), box-shadow var(--transition), border-color var(--transition);
+  transition: transform 240ms var(--ease-spring), background-color var(--transition), color var(--transition), box-shadow var(--transition), border-color var(--transition);
 }
 
 .filter-btn:hover {
   color: var(--text);
+}
+
+.filter-btn:active {
+  transform: scaleX(1.03) scaleY(0.93);
+}
+
+.filter-btn-center {
+  padding: 0.46rem 1.1rem;
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: 0.01em;
 }
 
 .filter-btn.is-active {
@@ -177,6 +188,14 @@ select:focus-visible {
   background-color: var(--surface);
   border-color: var(--border);
   box-shadow: var(--shadow-btn);
+  animation: pillPop 320ms var(--ease-spring);
+}
+
+.filter-btn-center.is-active {
+  color: var(--accent);
+  background-color: var(--surface);
+  border-color: var(--accent-border);
+  box-shadow: 0 2px 6px rgba(201, 100, 66, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.7);
 }
 
 .topbar-actions {
@@ -206,11 +225,11 @@ select:focus-visible {
   color: var(--text);
   border-color: var(--border-strong);
   box-shadow: var(--shadow-btn-hover);
-  transform: translateY(-1px);
+  transform: translateY(-1px) scale(1.015, 0.99);
 }
 
 .toolbar-btn:active {
-  transform: translateY(1px);
+  transform: translateY(1px) scale(1.025, 0.93);
   box-shadow: var(--shadow-btn-active);
 }
 
@@ -226,18 +245,18 @@ select:focus-visible {
   border-radius: var(--radius-pill);
   color: var(--text-secondary);
   box-shadow: var(--shadow-btn);
-  transition: transform var(--transition), box-shadow var(--transition), border-color var(--transition), color var(--transition);
+  transition: transform 260ms var(--ease-spring), box-shadow var(--transition), border-color var(--transition), color var(--transition);
 }
 
 .icon-btn:hover {
   color: var(--text);
   border-color: var(--border-strong);
   box-shadow: var(--shadow-btn-hover);
-  transform: translateY(-1px);
+  transform: translateY(-1px) scale(1.04, 0.97);
 }
 
 .icon-btn:active {
-  transform: translateY(1px);
+  transform: translateY(1px) scale(1.05, 0.9);
   box-shadow: var(--shadow-btn-active);
 }
 
@@ -278,6 +297,8 @@ select:focus-visible {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   z-index: 0;
+  transform-origin: center bottom;
+  transition: transform 260ms var(--ease-spring), opacity 220ms var(--ease);
 }
 
 .swipe-badge {
@@ -325,7 +346,7 @@ select:focus-visible {
   user-select: none;
   touch-action: pan-y;
   will-change: transform, opacity;
-  transition: transform 260ms var(--ease), opacity 220ms var(--ease), background-color var(--transition), border-color var(--transition);
+  transition: transform 320ms var(--ease-spring), opacity 220ms var(--ease), background-color var(--transition), border-color var(--transition);
 }
 
 .card.is-swipeable {
@@ -337,19 +358,25 @@ select:focus-visible {
   transition: none;
 }
 
+.card.is-entering {
+  animation: cardEnter 380ms var(--ease-spring) both;
+}
+
 .card.is-transitioning {
   opacity: 0;
-  transform: translateY(8px);
+  transform: translateY(10px) scale(0.97, 1.02);
 }
 
 .card.fly-right {
   opacity: 0;
-  transform: translateX(140px) rotate(6deg);
+  transform: translateX(155px) rotate(7deg) scale(1.04, 0.95);
+  transition: transform 230ms var(--ease), opacity 210ms var(--ease);
 }
 
 .card.fly-left {
   opacity: 0;
-  transform: translateX(-140px) rotate(-6deg);
+  transform: translateX(-155px) rotate(-7deg) scale(1.04, 0.95);
+  transition: transform 230ms var(--ease), opacity 210ms var(--ease);
 }
 
 .card-header-row {
@@ -384,10 +411,10 @@ select:focus-visible {
 }
 
 .card-empty {
-  font-family: var(--font-sans);
-  font-size: 1rem;
+  font-family: var(--font-serif);
+  font-size: 1.06rem;
   letter-spacing: 0;
-  line-height: 1.55;
+  line-height: 1.58;
   color: var(--text-secondary);
 }
 
@@ -439,11 +466,11 @@ select:focus-visible {
   border-color: var(--border-strong);
   color: var(--text);
   box-shadow: var(--shadow-btn-hover);
-  transform: translateY(-1px);
+  transform: translateY(-1px) scale(1.015, 0.99);
 }
 
 .difficulty-btn:active {
-  transform: translateY(1px);
+  transform: translateY(1px) scale(1.03, 0.93);
   box-shadow: var(--shadow-btn-active);
 }
 
@@ -452,6 +479,7 @@ select:focus-visible {
   border-color: var(--accent-border);
   color: var(--accent);
   box-shadow: 0 1px 3px rgba(201, 100, 66, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  animation: pillPop 320ms var(--ease-spring);
 }
 
 /* On-demand Note Section */
@@ -481,11 +509,11 @@ select:focus-visible {
   color: var(--text);
   border-color: var(--border-strong);
   box-shadow: var(--shadow-btn-hover);
-  transform: translateY(-1px);
+  transform: translateY(-1px) scale(1.015, 0.99);
 }
 
 .note-toggle-btn:active {
-  transform: translateY(1px);
+  transform: translateY(1px) scale(1.03, 0.93);
   box-shadow: var(--shadow-btn-active);
 }
 
@@ -494,6 +522,8 @@ select:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
+  transform-origin: top center;
+  animation: noteReveal 280ms var(--ease-spring) both;
 }
 
 .note-box[hidden] {
@@ -733,6 +763,7 @@ select:focus-visible {
   inset: 0;
   background-color: var(--backdrop);
   z-index: 40;
+  animation: fadeIn 200ms var(--ease) both;
 }
 
 .panel {
@@ -747,6 +778,7 @@ select:focus-visible {
   display: flex;
   flex-direction: column;
   box-shadow: -12px 0 36px rgba(26, 25, 23, 0.14);
+  animation: panelSlideIn 320ms var(--ease) both;
 }
 
 .panel[hidden],
@@ -856,6 +888,7 @@ select:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 1rem;
+  animation: dialogPop 280ms var(--ease-spring) both;
 }
 
 .dialog[hidden] {
@@ -1033,5 +1066,84 @@ select:focus-visible {
 
   .stats-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* Organic Squash & Stretch Animations */
+@keyframes cardEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.95, 1.04);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.015, 0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1, 1);
+  }
+}
+
+@keyframes pillPop {
+  0% {
+    transform: scale(0.96, 1.04);
+  }
+  50% {
+    transform: scale(1.035, 0.955);
+  }
+  100% {
+    transform: scale(1, 1);
+  }
+}
+
+@keyframes noteReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(-6px) scaleY(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scaleY(1);
+  }
+}
+
+@keyframes panelSlideIn {
+  0% {
+    opacity: 0.7;
+    transform: translateX(36px) scaleX(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scaleX(1);
+  }
+}
+
+@keyframes dialogPop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -46%) scale(0.94, 1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1, 1);
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }

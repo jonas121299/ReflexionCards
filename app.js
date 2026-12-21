@@ -55,6 +55,7 @@
   const managerBackdrop = document.getElementById("manager-backdrop");
   const managerPanel = document.getElementById("manager-panel");
 
+  const cardStackBack = document.querySelector(".card-stack-back");
   const swipeBadgeLeft = document.getElementById("swipe-badge-left");
   const swipeBadgeRight = document.getElementById("swipe-badge-right");
   const cardDisplay = document.getElementById("card-display");
@@ -610,6 +611,13 @@
     }
   }
 
+  function triggerCardEnterAnimation() {
+    cardDisplay.classList.remove("is-entering");
+    // Force reflow so the squash-and-stretch entrance replays smoothly
+    void cardDisplay.offsetWidth;
+    cardDisplay.classList.add("is-entering");
+  }
+
   function renderMainCard(animate) {
     const categoryToShow = getActiveCategoryToShow();
     const card = getActiveCard();
@@ -619,6 +627,9 @@
       // Reset any swipe transforms
       cardDisplay.style.transform = "";
       cardDisplay.classList.remove("fly-left", "fly-right", "is-dragging");
+      if (cardStackBack) {
+        cardStackBack.style.transform = "";
+      }
       swipeBadgeLeft.style.opacity = "0";
       swipeBadgeRight.style.opacity = "0";
 
@@ -694,6 +705,7 @@
 
     if (!animate) {
       update();
+      triggerCardEnterAnimation();
       return;
     }
 
@@ -701,6 +713,7 @@
     window.setTimeout(function () {
       update();
       cardDisplay.classList.remove("is-transitioning");
+      triggerCardEnterAnimation();
     }, 150);
   }
 
@@ -886,11 +899,28 @@
       }
 
       currentX = dx;
-      const rotation = Math.max(-10, Math.min(10, dx * 0.045));
-      cardDisplay.style.transform =
-        "translateX(" + dx + "px) rotate(" + rotation + "deg)";
-
       const ratio = Math.min(1, Math.abs(dx) / SWIPE_THRESHOLD);
+      const rotation = Math.max(-10, Math.min(10, dx * 0.045));
+      const stretchX = 1 + ratio * 0.02;
+      const squashY = 1 - ratio * 0.018;
+      cardDisplay.style.transform =
+        "translateX(" +
+        dx +
+        "px) rotate(" +
+        rotation +
+        "deg) scale(" +
+        stretchX.toFixed(3) +
+        ", " +
+        squashY.toFixed(3) +
+        ")";
+
+      if (cardStackBack) {
+        const liftY = -ratio * 6;
+        const backScale = 1 + ratio * 0.025;
+        cardStackBack.style.transform =
+          "translateY(" + liftY.toFixed(1) + "px) scale(" + backScale.toFixed(3) + ")";
+      }
+
       if (dx > 16) {
         swipeBadgeRight.style.opacity = String(ratio);
         swipeBadgeLeft.style.opacity = "0";
@@ -925,6 +955,9 @@
       } else {
         cardDisplay.classList.remove("is-dragging");
         cardDisplay.style.transform = "";
+        if (cardStackBack) {
+          cardStackBack.style.transform = "";
+        }
         swipeBadgeLeft.style.opacity = "0";
         swipeBadgeRight.style.opacity = "0";
       }
@@ -1058,16 +1091,34 @@
     });
   }
 
-  // Theme management
+  // Theme management (auto-follows system preference, with manual override)
+  const colorSchemeMedia =
+    window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+
+  function getSystemTheme() {
+    return colorSchemeMedia && colorSchemeMedia.matches ? "dark" : "light";
+  }
+
   function initTheme() {
     const saved = localStorage.getItem(THEME_KEY);
     if (saved === "dark" || saved === "light") {
       applyTheme(saved);
-      return;
+    } else {
+      applyTheme(getSystemTheme());
     }
-    const prefersDark =
-      window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-    applyTheme(prefersDark ? "dark" : "light");
+
+    if (colorSchemeMedia) {
+      const onSystemThemeChange = function (event) {
+        // When the OS switches automatically, follow the system and clear stale manual override
+        localStorage.removeItem(THEME_KEY);
+        applyTheme(event.matches ? "dark" : "light");
+      };
+      if (typeof colorSchemeMedia.addEventListener === "function") {
+        colorSchemeMedia.addEventListener("change", onSystemThemeChange);
+      } else if (typeof colorSchemeMedia.addListener === "function") {
+        colorSchemeMedia.addListener(onSystemThemeChange);
+      }
+    }
   }
 
   function applyTheme(theme) {
@@ -1091,7 +1142,11 @@
   function toggleTheme() {
     const current = document.documentElement.getAttribute("data-theme");
     const next = current === "dark" ? "light" : "dark";
-    localStorage.setItem(THEME_KEY, next);
+    if (next === getSystemTheme()) {
+      localStorage.removeItem(THEME_KEY);
+    } else {
+      localStorage.setItem(THEME_KEY, next);
+    }
     applyTheme(next);
   }
 
