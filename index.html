@@ -3,15 +3,18 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#f5f3ee" id="theme-color-meta">
+  <meta name="theme-color" content="#1c2b24" id="theme-color-meta">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Impulskarten">
   <title>Impulskarten</title>
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg?v=16">
-  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=16">
-  <link rel="stylesheet" href="styles.css?v=16">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg?v=24">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=24">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,SOFT,wght@0,9..144,50..100,400..600;1,9..144,50..100,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="styles.css?v=24">
 </head>
 <body>
   <div class="app">
@@ -21,49 +24,6 @@
         <button type="button" class="filter-btn filter-btn-center is-active" data-filter="rhythm" aria-pressed="true">Tages-Rhythmus</button>
         <button type="button" class="filter-btn" data-filter="reflection" aria-pressed="false">Reflexion</button>
       </nav>
-
-      <div class="topbar-actions">
-        <button type="button" id="open-progress-btn" class="toolbar-btn">
-          <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M18 20V10"/>
-            <path d="M12 20V4"/>
-            <path d="M6 20v-6"/>
-          </svg>
-          <span>Fortschritt</span>
-        </button>
-
-        <button type="button" id="open-manager-btn" class="toolbar-btn">
-          <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="4" y1="21" x2="4" y2="14"/>
-            <line x1="4" y1="10" x2="4" y2="3"/>
-            <line x1="12" y1="21" x2="12" y2="12"/>
-            <line x1="12" y1="8" x2="12" y2="3"/>
-            <line x1="20" y1="21" x2="20" y2="16"/>
-            <line x1="20" y1="12" x2="20" y2="3"/>
-            <line x1="2" y1="14" x2="6" y2="14"/>
-            <line x1="10" y1="8" x2="14" y2="8"/>
-            <line x1="18" y1="16" x2="22" y2="16"/>
-          </svg>
-          <span>Verwalten</span>
-        </button>
-
-        <button type="button" id="theme-toggle-btn" class="icon-btn" aria-label="Farbschema umschalten" title="Farbschema umschalten">
-          <svg id="icon-moon" class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
-          </svg>
-          <svg id="icon-sun" class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
-            <circle cx="12" cy="12" r="4"/>
-            <path d="M12 2v2"/>
-            <path d="M12 20v2"/>
-            <path d="m4.93 4.93 1.41 1.41"/>
-            <path d="m17.66 17.66 1.41 1.41"/>
-            <path d="M2 12h2"/>
-            <path d="M20 12h2"/>
-            <path d="m6.34 17.66-1.41 1.41"/>
-            <path d="m19.07 4.93-1.41 1.41"/>
-          </svg>
-        </button>
-      </div>
     </header>
 
     <main class="stage">
@@ -76,56 +36,61 @@
           </div>
 
           <div class="card-stack-inner">
+            <div id="card-stack-lip-back" class="card-stack-lip card-stack-lip-back" aria-hidden="true"></div>
             <div id="card-stack-lip" class="card-stack-lip" aria-hidden="true"></div>
             <article id="card-next" class="card card-next" aria-hidden="true">
               <div class="card-header-row">
                 <p id="card-next-category" class="card-category"></p>
                 <span id="card-next-step-hint" class="card-step-hint"></span>
               </div>
-              <p id="card-next-text" class="card-text"></p>
+              <div class="card-sheet">
+                <div class="card-body-center">
+                  <p id="card-next-text" class="card-text"></p>
+                </div>
+                <div class="card-footer-row card-footer-ghost">
+                  <span>···</span>
+                </div>
+              </div>
             </article>
             <article id="card-display" class="card">
               <div class="card-header-row">
                 <p id="card-category" class="card-category"></p>
                 <span id="card-step-hint" class="card-step-hint"></span>
               </div>
-              <h1 id="card-text" class="card-text"></h1>
-              <p id="card-today-context" class="card-today-context" hidden></p>
+              <div class="card-sheet">
+                <div class="card-body-center">
+                  <h1 id="card-text" class="card-text"></h1>
+                  <p id="card-today-context" class="card-today-context" hidden></p>
+                </div>
+                <div id="card-footer-row" class="card-footer-row">
+                  <div id="difficulty-section" class="difficulty-section">
+                    <div class="difficulty-group" role="group" aria-label="Wie fordernd war es?">
+                      <button type="button" class="difficulty-btn" data-difficulty="leicht" aria-pressed="false">Leicht</button>
+                      <button type="button" class="difficulty-btn" data-difficulty="angemessen" aria-pressed="false">Mittel</button>
+                      <button type="button" class="difficulty-btn" data-difficulty="fordernd" aria-pressed="false">Fordernd</button>
+                    </div>
+                  </div>
+
+                  <button type="button" id="toggle-note-btn" class="note-toggle-btn" aria-expanded="false">
+                    <span id="toggle-note-label">Notiz</span>
+                  </button>
+                </div>
+              </div>
             </article>
           </div>
         </div>
 
         <div id="interaction-area" class="interaction-area">
-          <!-- Schwierigkeitsgrad (nur für Challenges, vor dem Swipen) -->
-          <div id="difficulty-section" class="difficulty-section">
-            <span class="control-label">Wie fordernd war es?</span>
-            <div class="difficulty-group" role="group" aria-label="Wie fordernd war es?">
-              <button type="button" class="difficulty-btn" data-difficulty="leicht" aria-pressed="false">Leicht</button>
-              <button type="button" class="difficulty-btn" data-difficulty="angemessen" aria-pressed="false">Angemessen</button>
-              <button type="button" class="difficulty-btn" data-difficulty="fordernd" aria-pressed="false">Fordernd</button>
-            </div>
-          </div>
-
-          <!-- Optionales Notizfeld auf Anfrage -->
-          <div class="note-section">
-            <button type="button" id="toggle-note-btn" class="note-toggle-btn" aria-expanded="false">
-              <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 20h9"/>
-                <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>
-              </svg>
-              <span id="toggle-note-label">Notiz hinzufügen</span>
-            </button>
-            <div id="note-box" class="note-box" hidden>
-              <label for="card-note" class="visually-hidden">Notiz zur aktuellen Karte</label>
-              <textarea
-                id="card-note"
-                class="note-input"
-                rows="3"
-                maxlength="500"
-                placeholder="Wann heute umsetzen oder was ist dir aufgefallen?"
-              ></textarea>
-              <span id="note-feedback" class="note-feedback" aria-live="polite"></span>
-            </div>
+          <div id="note-box" class="note-box" hidden>
+            <label for="card-note" class="visually-hidden">Notiz zur aktuellen Karte</label>
+            <textarea
+              id="card-note"
+              class="note-input"
+              rows="3"
+              maxlength="500"
+              placeholder="Wann und wo heute? (z. B. nach dem Mittagessen)"
+            ></textarea>
+            <span id="note-feedback" class="note-feedback" aria-live="polite"></span>
           </div>
 
           <!-- Dezenter Swipe-Hinweis & 5s-Rückgängig-Zeile -->
@@ -166,6 +131,54 @@
         </div>
       </section>
     </main>
+
+    <footer class="bottombar" aria-label="Werkzeuge">
+      <button type="button" id="open-progress-btn" class="toolbar-btn">
+        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 20V10"/>
+          <path d="M12 20V4"/>
+          <path d="M6 20v-6"/>
+        </svg>
+        <span>Fortschritt</span>
+      </button>
+
+      <span class="bottombar-sep" aria-hidden="true"></span>
+
+      <button type="button" id="open-manager-btn" class="toolbar-btn">
+        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="4" y1="21" x2="4" y2="14"/>
+          <line x1="4" y1="10" x2="4" y2="3"/>
+          <line x1="12" y1="21" x2="12" y2="12"/>
+          <line x1="12" y1="8" x2="12" y2="3"/>
+          <line x1="20" y1="21" x2="20" y2="16"/>
+          <line x1="20" y1="12" x2="20" y2="3"/>
+          <line x1="2" y1="14" x2="6" y2="14"/>
+          <line x1="10" y1="8" x2="14" y2="8"/>
+          <line x1="18" y1="16" x2="22" y2="16"/>
+        </svg>
+        <span>Verwalten</span>
+        <span id="sync-status-dot" class="sync-status-dot" hidden aria-hidden="true"></span>
+      </button>
+
+      <span class="bottombar-sep" aria-hidden="true"></span>
+
+      <button type="button" id="theme-toggle-btn" class="icon-btn" aria-label="Farbschema umschalten" title="Farbschema umschalten">
+        <svg id="icon-moon" class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+        </svg>
+        <svg id="icon-sun" class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+          <circle cx="12" cy="12" r="4"/>
+          <path d="M12 2v2"/>
+          <path d="M12 20v2"/>
+          <path d="m4.93 4.93 1.41 1.41"/>
+          <path d="m17.66 17.66 1.41 1.41"/>
+          <path d="M2 12h2"/>
+          <path d="M20 12h2"/>
+          <path d="m6.34 17.66-1.41 1.41"/>
+          <path d="m19.07 4.93-1.41 1.41"/>
+        </svg>
+      </button>
+    </footer>
   </div>
 
   <!-- Fortschritt / Absolviert-Übersicht Panel -->
@@ -194,6 +207,7 @@
           <div class="progress-track" aria-hidden="true">
             <div id="progress-bar-fill" class="progress-fill" style="width: 0%"></div>
           </div>
+          <p id="progress-week-summary" class="progress-week-summary"></p>
           <p id="progress-caption" class="progress-caption"></p>
         </div>
 
@@ -339,6 +353,14 @@
             <option value="reflection">Abend-Reflexion</option>
           </select>
         </div>
+        <label for="manager-search" class="visually-hidden">Karten durchsuchen</label>
+        <input
+          type="search"
+          id="manager-search"
+          class="form-input form-input-search"
+          placeholder="Karten durchsuchen …"
+          autocomplete="off"
+        >
         <ul id="cards-list" class="cards-list"></ul>
       </section>
     </div>
@@ -362,7 +384,7 @@
     </div>
   </div>
 
-  <script src="cards.js?v=16"></script>
-  <script src="app.js?v=16"></script>
+  <script src="cards.js?v=24"></script>
+  <script src="app.js?v=24"></script>
 </body>
 </html>

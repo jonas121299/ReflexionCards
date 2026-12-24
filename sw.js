@@ -1,15 +1,15 @@
-const CACHE_NAME = "impulskarten-shell-v16";
+const CACHE_NAME = "impulskarten-shell-v24";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./styles.css?v=16",
-  "./cards.js?v=16",
-  "./app.js?v=16",
+  "./styles.css?v=24",
+  "./cards.js?v=24",
+  "./app.js?v=24",
   "./manifest.webmanifest",
-  "./icons/icon.svg?v=16",
+  "./icons/icon.svg?v=24",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
-  "./icons/apple-touch-icon.png?v=16"
+  "./icons/apple-touch-icon.png?v=24"
 ];
 
 const NAV_TIMEOUT_MS = 2500;
@@ -63,6 +63,33 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
+  const isGoogleFont =
+    url.origin === "https://fonts.googleapis.com" ||
+    url.origin === "https://fonts.gstatic.com";
+
+  if (isGoogleFont) {
+    event.respondWith(
+      caches.match(request).then((cached) => {
+        if (cached) return cached;
+        return fetch(request)
+          .then((response) => {
+            if (response && (response.ok || response.type === "opaque")) {
+              const clone = response.clone();
+              event.waitUntil(
+                caches
+                  .open(CACHE_NAME)
+                  .then((cache) => cache.put(request, clone))
+                  .catch(() => {})
+              );
+            }
+            return response;
+          })
+          .catch(() => Response.error());
+      })
+    );
+    return;
+  }
+
   if (url.origin !== self.location.origin) return;
 
   if (isVersionedStaticAsset(url)) {

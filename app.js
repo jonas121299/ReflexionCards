@@ -27,8 +27,8 @@
   };
 
   const THEME_COLORS = {
-    light: "#f5f3ee",
-    dark: "#191816"
+    light: "#1c2b24",
+    dark: "#0f1713"
   };
 
   const CATEGORY_LABELS = {
@@ -730,12 +730,15 @@
     progressPanel: document.getElementById("progress-panel"),
 
     openManagerBtn: document.getElementById("open-manager-btn"),
+    syncStatusDot: document.getElementById("sync-status-dot"),
     closeManagerBtn: document.getElementById("close-manager-btn"),
     managerBackdrop: document.getElementById("manager-backdrop"),
     managerPanel: document.getElementById("manager-panel"),
 
     cardLiveStatus: document.getElementById("card-live-status"),
+    cardStackLipBack: document.getElementById("card-stack-lip-back"),
     cardStackLip: document.getElementById("card-stack-lip"),
+    cardFooterRow: document.getElementById("card-footer-row"),
     cardNext: document.getElementById("card-next"),
     cardNextCategory: document.getElementById("card-next-category"),
     cardNextStepHint: document.getElementById("card-next-step-hint"),
@@ -774,6 +777,7 @@
     progressFraction: document.getElementById("progress-fraction"),
     progressPercent: document.getElementById("progress-percent"),
     progressBarFill: document.getElementById("progress-bar-fill"),
+    progressWeekSummary: document.getElementById("progress-week-summary"),
     progressCaption: document.getElementById("progress-caption"),
     statChallengesDone: document.getElementById("stat-challenges-done"),
     statHardDone: document.getElementById("stat-hard-done"),
@@ -802,6 +806,7 @@
     importFileInput: document.getElementById("import-file-input"),
     backupFeedback: document.getElementById("backup-feedback"),
     managerFilter: document.getElementById("manager-filter"),
+    managerSearch: document.getElementById("manager-search"),
     cardsCount: document.getElementById("cards-count"),
     cardsList: document.getElementById("cards-list"),
 
@@ -1121,15 +1126,34 @@
     dom.toggleNoteBtn.setAttribute("aria-expanded", String(expanded));
     const hasText = dom.cardNoteInput.value.trim().length > 0;
     dom.toggleNoteLabel.textContent = expanded
-      ? "Notiz ausblenden"
+      ? "Notiz schließen"
       : hasText
-        ? "Notiz anzeigen"
-        : "Notiz hinzufügen";
+        ? "Notiz öffnen"
+        : "Notiz";
   }
 
   function formatChallengeStepHint(remaining) {
-    if (activeMode === "rhythm") return `1 / 2 · Tag (${remaining} offen)`;
-    return remaining === 1 ? "Noch 1 offen" : `Noch ${remaining} offen`;
+    const total = getCardsByCategory("challenge").length;
+    if (total > 0) {
+      const currentNum = Math.min(total, Math.max(1, total - remaining + 1));
+      const pad = (n) => String(n).padStart(2, "0");
+      return `№ ${pad(currentNum)} / ${pad(total)}`;
+    }
+    return `${remaining} offen`;
+  }
+
+  function formatReflectionStepHint(card) {
+    const reflections = getCardsByCategory("reflection");
+    const total = reflections.length;
+    if (!card || total === 0) {
+      return activeMode === "rhythm" ? "ABEND · 2 / 2" : "Wiederholbar";
+    }
+    const idx = reflections.findIndex((c) => c.id === card.id);
+    const num = idx >= 0 ? idx + 1 : 1;
+    const pad = (n) => String(n).padStart(2, "0");
+    return activeMode === "rhythm"
+      ? `ABEND · № ${pad(num)} / ${pad(total)}`
+      : `№ ${pad(num)} / ${pad(total)}`;
   }
 
   function getNextCardPreview(direction) {
@@ -1150,7 +1174,7 @@
               type: "card",
               card: reflCard,
               categoryLabel: CATEGORY_LABELS.reflection,
-              stepHint: "2 / 2 · Abend"
+              stepHint: formatReflectionStepHint(reflCard)
             };
           }
         }
@@ -1216,7 +1240,7 @@
       type: "card",
       card: nextRefl,
       categoryLabel: CATEGORY_LABELS.reflection,
-      stepHint: activeMode === "rhythm" ? "2 / 2 · Abend" : "Wiederholbar"
+      stepHint: formatReflectionStepHint(nextRefl)
     };
   }
 
@@ -1234,18 +1258,21 @@
     if (!preview) {
       dom.cardNext.hidden = true;
       if (dom.cardStackLip) dom.cardStackLip.hidden = true;
+      if (dom.cardStackLipBack) dom.cardStackLipBack.hidden = true;
       return;
     }
 
     dom.cardNext.hidden = false;
     if (preview.type === "complete") {
       if (dom.cardStackLip) dom.cardStackLip.hidden = true;
+      if (dom.cardStackLipBack) dom.cardStackLipBack.hidden = true;
       dom.cardNextCategory.textContent = preview.categoryLabel;
       dom.cardNextStepHint.textContent = "";
       dom.cardNextText.textContent = preview.text;
       dom.cardNextText.classList.add("card-empty");
     } else {
       if (dom.cardStackLip) dom.cardStackLip.hidden = false;
+      if (dom.cardStackLipBack) dom.cardStackLipBack.hidden = false;
       dom.cardNextCategory.textContent = preview.categoryLabel;
       dom.cardNextStepHint.textContent = preview.stepHint;
       dom.cardNextText.textContent = preview.card.text;
@@ -1294,8 +1321,10 @@
       dom.cardNext.style.visibility = "";
 
       if (!card) {
+        document.body.dataset.cardKind = "challenge";
         dom.cardDisplay.classList.remove("is-swipeable");
         renderNextCard("right", true);
+        if (dom.cardFooterRow) dom.cardFooterRow.hidden = true;
         dom.interactionArea.hidden = true;
         dom.cardText.classList.add("card-empty");
         dom.cardStepHint.textContent = "";
@@ -1320,7 +1349,9 @@
         return;
       }
 
+      document.body.dataset.cardKind = card.category;
       dom.deckCompleteArea.hidden = true;
+      if (dom.cardFooterRow) dom.cardFooterRow.hidden = false;
       dom.interactionArea.hidden = false;
       dom.cardDisplay.classList.add("is-swipeable");
       dom.cardText.classList.remove("card-empty");
@@ -1350,8 +1381,7 @@
           btn.setAttribute("aria-pressed", String(isSelected));
         });
       } else {
-        dom.cardStepHint.textContent =
-          activeMode === "rhythm" ? "2 / 2 · Abend" : "Wiederholbar";
+        dom.cardStepHint.textContent = formatReflectionStepHint(card);
         dom.difficultySection.hidden = true;
         dom.swipeBadgeLeft.textContent = "Andere Frage";
         dom.swipeBadgeRight.textContent = "Reflektiert";
@@ -1480,7 +1510,7 @@
       const sign = direction === "right" ? 1 : -1;
 
       dom.cardDisplay.classList.add("is-flying");
-      dom.cardDisplay.style.transform = `translateX(${Math.round(sign * flyDistance)}px) translateY(32px) rotate(${sign * 26}deg) scale(1.02, 0.97)`;
+      dom.cardDisplay.style.transform = `translateX(${Math.round(sign * flyDistance)}px) translateY(28px) rotate(${sign * 22}deg)`;
       dom.cardDisplay.style.opacity = "0";
 
       const activeBadge = direction === "right" ? dom.swipeBadgeRight : dom.swipeBadgeLeft;
@@ -1584,11 +1614,9 @@
         crossedThreshold = false;
       }
 
-      const rotation = Math.max(-22, Math.min(22, dx * 0.12));
-      const arcY = Math.min(18, Math.abs(dx) * 0.06);
-      const stretchX = 1 + ratio * 0.018;
-      const squashY = 1 - ratio * 0.015;
-      dom.cardDisplay.style.transform = `translateX(${dx}px) translateY(${arcY.toFixed(1)}px) rotate(${rotation.toFixed(2)}deg) scale(${stretchX.toFixed(3)}, ${squashY.toFixed(3)})`;
+      const rotation = Math.max(-20, Math.min(20, dx * 0.11));
+      const arcY = Math.min(16, Math.abs(dx) * 0.055);
+      dom.cardDisplay.style.transform = `translateX(${dx}px) translateY(${arcY.toFixed(1)}px) rotate(${rotation.toFixed(2)}deg)`;
 
       if (dx > 16) {
         dom.cardDisplay.classList.add("is-tilting-right");
@@ -1735,6 +1763,22 @@
     dom.statHardDone.textContent = String(hardCount);
     dom.statReflectionsDone.textContent = String(reflectionCount);
 
+    if (dom.progressWeekSummary) {
+      const now = new Date();
+      const dayOfWeek = (now.getDay() + 6) % 7; // Monday = 0
+      const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dayOfWeek);
+      const weekStartMs = weekStart.getTime();
+      let weekChallenges = 0;
+      let weekReflections = 0;
+      state.history.forEach((h) => {
+        if (toTimestamp(h.completedAt) >= weekStartMs) {
+          if (h.category === "challenge") weekChallenges += 1;
+          else weekReflections += 1;
+        }
+      });
+      dom.progressWeekSummary.textContent = `Diese Woche: ${weekChallenges} ${weekChallenges === 1 ? "Challenge" : "Challenges"} · ${weekReflections} ${weekReflections === 1 ? "Reflexion" : "Reflexionen"}`;
+    }
+
     if (challengeDoneCount === 0 && reflectionCount === 0) {
       dom.progressCaption.textContent =
         "Jede abgeschlossene Challenge und Reflexion erscheint hier als konkreter Nachweis deines Fortschritts.";
@@ -1819,12 +1863,25 @@
   }
 
   function renderManagerList() {
-    const cards = getCardsByCategory(dom.managerFilter.value);
+    const query = dom.managerSearch ? dom.managerSearch.value.trim().toLowerCase() : "";
+    const allInCategory = getCardsByCategory(dom.managerFilter.value);
+    const cards = query
+      ? allInCategory.filter((card) => {
+          const completed = state.completedChallenges[card.id];
+          const draft = state.drafts[card.id];
+          const noteText = ((completed && completed.note) || (draft && draft.note) || "").toLowerCase();
+          return card.text.toLowerCase().includes(query) || noteText.includes(query);
+        })
+      : allInCategory;
     dom.cardsCount.textContent = String(cards.length);
 
     if (cards.length === 0) {
       dom.cardsList.replaceChildren(
-        createEl("li", "list-empty", "Keine Karten in dieser Ansicht.")
+        createEl(
+          "li",
+          "list-empty",
+          query ? "Keine Karten passend zur Suche gefunden." : "Keine Karten in dieser Ansicht."
+        )
       );
       return;
     }
@@ -1863,7 +1920,8 @@
       meta.appendChild(statusSpan);
 
       li.appendChild(meta);
-      li.appendChild(createEl("p", "card-item-text", card.text));
+      const textEl = createEl("p", "card-item-text", card.text);
+      li.appendChild(textEl);
 
       const displayNote = (completed && completed.note) || (draft && draft.note) || "";
       if (displayNote.trim()) {
@@ -1899,6 +1957,35 @@
         closeManager();
       });
 
+      const editBtn = createEl("button", "item-action-btn", "Bearbeiten");
+      editBtn.type = "button";
+      editBtn.addEventListener("click", () => {
+        const editor = createEl("textarea", "card-edit-textarea");
+        editor.value = card.text;
+        editor.maxLength = 320;
+        editor.rows = 3;
+
+        const saveEditBtn = createEl("button", "item-action-btn is-confirming", "Speichern");
+        saveEditBtn.type = "button";
+        saveEditBtn.addEventListener("click", () => {
+          const updatedText = editor.value.trim();
+          if (!updatedText) return;
+          card.text = updatedText;
+          card.updatedAt = new Date().toISOString();
+          saveState();
+          renderMainCard(false);
+          renderManagerList();
+        });
+
+        const cancelEditBtn = createEl("button", "item-action-btn", "Abbrechen");
+        cancelEditBtn.type = "button";
+        cancelEditBtn.addEventListener("click", () => renderManagerList());
+
+        textEl.replaceWith(editor);
+        actions.replaceChildren(cancelEditBtn, saveEditBtn);
+        editor.focus();
+      });
+
       const deleteBtn = createEl("button", "item-action-btn", "Löschen");
       deleteBtn.type = "button";
       let confirmDeleteTimer = null;
@@ -1916,7 +2003,7 @@
         }, CONFIG.DELETE_CONFIRM_TIMEOUT_MS);
       });
 
-      actions.append(showBtn, deleteBtn);
+      actions.append(showBtn, editBtn, deleteBtn);
       li.appendChild(actions);
       fragment.appendChild(li);
     });
@@ -2202,6 +2289,12 @@
   function renderGistSyncUI(customMessage) {
     if (!dom.gistStatusText || !dom.gistConnectForm || !dom.gistConnectedActions) return;
     const cfg = loadGistConfig();
+
+    if (dom.syncStatusDot) {
+      dom.syncStatusDot.hidden = !cfg;
+      dom.syncStatusDot.classList.toggle("is-syncing", Boolean(cfg && isGistSyncing));
+      dom.syncStatusDot.classList.toggle("is-pending", Boolean(cfg && !isGistSyncing && gistPendingPush));
+    }
 
     if (!cfg) {
       dom.gistConnectForm.hidden = false;
@@ -2758,6 +2851,9 @@
     });
 
     dom.managerFilter.addEventListener("change", renderManagerList);
+    if (dom.managerSearch) {
+      dom.managerSearch.addEventListener("input", renderManagerList);
+    }
     if (dom.gistConnectForm) {
       dom.gistConnectForm.addEventListener("submit", handleGistConnect);
     }
