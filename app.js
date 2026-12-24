@@ -7,6 +7,10 @@
   const CONFIG = {
     STORAGE_KEY: "impulskarten_state_v1",
     THEME_KEY: "impulskarten_theme",
+    GIST_CONFIG_KEY: "impulskarten_gist_sync_v1",
+    GIST_FILENAME: "impulskarten-state.json",
+    GIST_DESCRIPTION: "Impulskarten – Persoenlicher Sync-Stand",
+    GIST_SYNC_DEBOUNCE_MS: 2000,
     SYNC_HASH_PREFIX: "#sync=",
     MAX_SYNC_URL_LENGTH: 8000,
     MAX_IMPORT_BYTES: 2 * 1024 * 1024, // 2 MB guard
@@ -697,6 +701,10 @@
   let hasPendingNoteSave = false;
   let appNoticeActionHandler = null;
   let syncDialogPreviousFocus = null;
+  let isGistSyncing = false;
+  let gistSyncQueued = false;
+  let gistPendingPush = false;
+  let suppressNextGistSchedule = false;
 
   const timers = {
     noteFeedback: null,
@@ -704,7 +712,8 @@
     undo: null,
     cardTransition: null,
     swipeComplete: null,
-    appNotice: null
+    appNotice: null,
+    gistSync: null
   };
 
   const dom = {
@@ -780,6 +789,13 @@
     addCardForm: document.getElementById("add-card-form"),
     newCardText: document.getElementById("new-card-text"),
     newCardCategory: document.getElementById("new-card-category"),
+    gistStatusText: document.getElementById("gist-status-text"),
+    gistConnectForm: document.getElementById("gist-connect-form"),
+    gistTokenInput: document.getElementById("gist-token-input"),
+    gistConnectBtn: document.getElementById("gist-connect-btn"),
+    gistConnectedActions: document.getElementById("gist-connected-actions"),
+    gistSyncNowBtn: document.getElementById("gist-sync-now-btn"),
+    gistDisconnectBtn: document.getElementById("gist-disconnect-btn"),
     shareSyncBtn: document.getElementById("share-sync-btn"),
     exportBtn: document.getElementById("export-btn"),
     importBtn: document.getElementById("import-btn"),
@@ -831,6 +847,9 @@
   function saveState() {
     try {
       localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify(state));
+      if (!suppressNextGistSchedule) {
+        scheduleGistSync();
+      }
       return true;
     } catch {
       showAppNotice(
@@ -1784,6 +1803,7 @@
   // =========================================================================
   function openManager() {
     dom.backupFeedback.textContent = "";
+    renderGistSyncUI();
     renderManagerList();
     dom.managerBackdrop.hidden = false;
     dom.managerPanel.hidden = false;
@@ -2133,7 +2153,355 @@
   }
 
   // =========================================================================
-  // 10. Theme & Service Worker
+  // 10. GitHub Gist Auto-Sync & Storage Persistence
+  // =========================================================================
+  function loadGistConfig() {
+    try {
+      const raw = localStorage.getItem(CONFIG.GIST_CONFIG_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed.token !== "string" || !parsed.token.trim()) return null;
+      return {
+        token: parsed.token.trim(),
+        gistId: typeof parsed.gistId === "string" && parsed.gistId.trim() ? parsed.gistId.trim() : null,
+        remoteUpdatedAt: typeof parsed.remoteUpdatedAt === "string" ? parsed.remoteUpdatedAt : null,
+        lastSyncedAt: typeof parsed.lastSyncedAt === "string" ? parsed.lastSyncedAt : null
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  function saveGistConfig(cfg) {
+    try {
+      if (!cfg) {
+        localStorage.removeItem(CONFIG.GIST_CONFIG_KEY);
+      } else {
+        localStorage.setItem(CONFIG.GIST_CONFIG_KEY, JSON.stringify(cfg));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function formatSyncTime(iso) {
+    const ms = toTimestamp(iso);
+    if (!ms) return "";
+    try {
+      return new Intl.DateTimeFormat("de-DE", {
+        day: "2-digit",
+        month: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit"
+      }).format(new Date(ms));
+    } catch {
+      return "";
+    }
+  }
+
+  function renderGistSyncUI(customMessage) {
+    if (!dom.gistStatusText || !dom.gistConnectForm || !dom.gistConnectedActions) return;
+    const cfg = loadGistConfig();
+
+    if (!cfg) {
+      dom.gistConnectForm.hidden = false;
+      dom.gistConnectedActions.hidden = true;
+      dom.gistStatusText.classList.remove("is-connected");
+      dom.gistStatusText.textContent =
+        customMessage || "Nicht verbunden – dein Stand liegt aktuell nur im Browser.";
+      return;
+    }
+
+    dom.gistConnectForm.hidden = true;
+    dom.gistConnectedActions.hidden = false;
+    dom.gistStatusText.classList.toggle("is-connected", !customMessage && !gistPendingPush);
+
+    if (customMessage) {
+      dom.gistStatusText.textContent = customMessage;
+    } else if (gistPendingPush) {
+      dom.gistStatusText.textContent =
+        "Verbunden · Offline – Änderungen werden synchronisiert, sobald wieder Verbindung besteht.";
+    } else if (cfg.lastSyncedAt) {
+      dom.gistStatusText.textContent = `Verbunden · Zuletzt gesichert: ${formatSyncTime(cfg.lastSyncedAt)}`;
+    } else {
+      dom.gistStatusText.textContent = "Verbunden mit privatem GitHub Gist.";
+    }
+  }
+
+  async function githubApiRequest(path, token, options) {
+    const opts = options || {};
+    const response = await fetch(`https://api.github.com${path}`, {
+      method: opts.method || "GET",
+      headers: {
+        Accept: "application/vnd.github+json",
+        Authorization: `Bearer ${token}`,
+        "X-GitHub-Api-Version": "2022-11-28",
+        ...(opts.body ? { "Content-Type": "application/json" } : {})
+      },
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+      cache: "no-store"
+    });
+
+    if (!response.ok) {
+      const err = new Error(`GitHub API ${response.status}`);
+      err.status = response.status;
+      throw err;
+    }
+    return response.json();
+  }
+
+  function isFreshLocalState(s) {
+    const hasCustomCards = s.cards.some((c) => c.updatedAt !== CONFIG.DEFAULT_TIMESTAMP);
+    return (
+      !hasCustomCards &&
+      Object.keys(s.completedChallenges).length === 0 &&
+      s.history.length === 0 &&
+      Object.keys(s.drafts).length === 0 &&
+      Object.keys(s.deleted).length === 0
+    );
+  }
+
+  async function readGistState(gistObj) {
+    const file = gistObj && gistObj.files && gistObj.files[CONFIG.GIST_FILENAME];
+    if (!file) return null;
+
+    let rawContent = typeof file.content === "string" ? file.content : "";
+    if (file.truncated && file.raw_url) {
+      const rawResp = await fetch(file.raw_url, { cache: "no-store" });
+      if (rawResp.ok) rawContent = await rawResp.text();
+    }
+    if (!rawContent.trim()) return null;
+    return normalizeState(JSON.parse(rawContent));
+  }
+
+  async function findExistingImpulskartenGist(token) {
+    const list = await githubApiRequest("/gists?per_page=100", token);
+    if (!Array.isArray(list)) return null;
+    const match = list.find(
+      (g) => g && g.files && hasOwn(g.files, CONFIG.GIST_FILENAME)
+    );
+    return match ? match.id : null;
+  }
+
+  async function syncWithGist(options) {
+    const opts = options || {};
+    const cfg = loadGistConfig();
+    if (!cfg) return;
+
+    if (!navigator.onLine) {
+      if (opts.pushLocal) gistPendingPush = true;
+      renderGistSyncUI(
+        opts.silent ? null : "Offline – Synchronisation wird nachgeholt, sobald Verbindung besteht."
+      );
+      return;
+    }
+
+    if (isGistSyncing) {
+      gistSyncQueued = true;
+      if (opts.pushLocal) gistPendingPush = true;
+      return;
+    }
+
+    isGistSyncing = true;
+    if (!opts.silent) {
+      renderGistSyncUI("Synchronisiere mit GitHub …");
+    }
+
+    try {
+      let gistId = cfg.gistId;
+      let gistObj = null;
+
+      if (!gistId) {
+        gistId = await findExistingImpulskartenGist(cfg.token);
+      }
+
+      if (gistId) {
+        try {
+          gistObj = await githubApiRequest(`/gists/${encodeURIComponent(gistId)}`, cfg.token);
+        } catch (fetchErr) {
+          if (fetchErr && fetchErr.status === 404) {
+            gistId = await findExistingImpulskartenGist(cfg.token);
+            if (gistId) {
+              gistObj = await githubApiRequest(`/gists/${encodeURIComponent(gistId)}`, cfg.token);
+            }
+          } else {
+            throw fetchErr;
+          }
+        }
+      }
+
+      // Create new private Gist if none exists yet
+      if (!gistObj) {
+        const content = JSON.stringify(serializeState(state, true), null, 2);
+        const created = await githubApiRequest("/gists", cfg.token, {
+          method: "POST",
+          body: {
+            description: CONFIG.GIST_DESCRIPTION,
+            public: false,
+            files: {
+              [CONFIG.GIST_FILENAME]: { content }
+            }
+          }
+        });
+        gistPendingPush = false;
+        saveGistConfig({
+          token: cfg.token,
+          gistId: created.id,
+          remoteUpdatedAt: created.updated_at || new Date().toISOString(),
+          lastSyncedAt: new Date().toISOString()
+        });
+        renderGistSyncUI();
+        if (opts.announceOnMain) {
+          showAppNotice("Privater GitHub Gist angelegt und Stand gesichert.", {
+            autoDismissMs: CONFIG.NOTICE_TIMEOUT_MS
+          });
+        }
+        return;
+      }
+
+      const remoteUpdatedAt = gistObj.updated_at || null;
+      const remoteChanged = !cfg.remoteUpdatedAt || remoteUpdatedAt !== cfg.remoteUpdatedAt;
+      let needPush = Boolean(opts.pushLocal || gistPendingPush);
+      let restoredFromCloud = false;
+
+      if (remoteChanged) {
+        const remoteState = await readGistState(gistObj);
+        if (remoteState) {
+          if (isFreshLocalState(state)) {
+            const synced = syncDefaultCards(remoteState);
+            state = remoteState;
+            restoredFromCloud = true;
+            if (synced) needPush = true;
+          } else {
+            const merged = mergeStates(state, remoteState);
+            syncDefaultCards(merged.state);
+            state = merged.state;
+            if (
+              merged.stats.addedCards > 0 ||
+              merged.stats.removedCards > 0 ||
+              merged.stats.updatedEntries > 0
+            ) {
+              restoredFromCloud = true;
+            }
+            needPush = true;
+          }
+
+          suppressNextGistSchedule = true;
+          try {
+            saveState();
+          } finally {
+            suppressNextGistSchedule = false;
+          }
+          cancelPendingSwipe();
+          hideUndoBar();
+          renderMainCard(false);
+          if (!dom.progressPanel.hidden) renderProgressPanel();
+          if (!dom.managerPanel.hidden) renderManagerList();
+        }
+      }
+
+      let finalRemoteUpdatedAt = remoteUpdatedAt;
+      if (needPush) {
+        const content = JSON.stringify(serializeState(state, true), null, 2);
+        const updated = await githubApiRequest(
+          `/gists/${encodeURIComponent(gistObj.id)}`,
+          cfg.token,
+          {
+            method: "PATCH",
+            body: {
+              description: CONFIG.GIST_DESCRIPTION,
+              files: {
+                [CONFIG.GIST_FILENAME]: { content }
+              }
+            }
+          }
+        );
+        finalRemoteUpdatedAt = updated.updated_at || new Date().toISOString();
+      }
+
+      gistPendingPush = false;
+      saveGistConfig({
+        token: cfg.token,
+        gistId: gistObj.id,
+        remoteUpdatedAt: finalRemoteUpdatedAt,
+        lastSyncedAt: new Date().toISOString()
+      });
+      renderGistSyncUI();
+
+      if (opts.announceOnMain) {
+        showAppNotice(
+          restoredFromCloud
+            ? "Stand aus deinem privaten GitHub Gist wiederhergestellt."
+            : "Mit GitHub Gist synchronisiert.",
+          { autoDismissMs: CONFIG.NOTICE_TIMEOUT_MS }
+        );
+      }
+    } catch (err) {
+      if (opts.pushLocal) gistPendingPush = true;
+      const status = err && err.status;
+      if (status === 401 || status === 403) {
+        renderGistSyncUI("Token ungültig oder fehlende „gist“-Berechtigung. Bitte neu verbinden.");
+        if (!opts.silent) {
+          saveGistConfig(null);
+          renderGistSyncUI("Token abgelehnt (401/403). Bitte prüfe den Scope „gist“.");
+        }
+      } else {
+        renderGistSyncUI("Synchronisation fehlgeschlagen – wird automatisch erneut versucht.");
+      }
+    } finally {
+      isGistSyncing = false;
+      if (gistSyncQueued) {
+        gistSyncQueued = false;
+        syncWithGist({ pushLocal: gistPendingPush, silent: true });
+      }
+    }
+  }
+
+  function scheduleGistSync() {
+    if (!loadGistConfig()) return;
+    gistPendingPush = true;
+    window.clearTimeout(timers.gistSync);
+    timers.gistSync = window.setTimeout(() => {
+      timers.gistSync = null;
+      syncWithGist({ pushLocal: true, silent: true });
+    }, CONFIG.GIST_SYNC_DEBOUNCE_MS);
+  }
+
+  async function handleGistConnect(event) {
+    event.preventDefault();
+    const token = dom.gistTokenInput ? dom.gistTokenInput.value.trim() : "";
+    if (!token) return;
+
+    if (dom.gistConnectBtn) dom.gistConnectBtn.disabled = true;
+    saveGistConfig({
+      token,
+      gistId: null,
+      remoteUpdatedAt: null,
+      lastSyncedAt: null
+    });
+    if (dom.gistTokenInput) dom.gistTokenInput.value = "";
+
+    await syncWithGist({ pushLocal: true, silent: false, announceOnMain: true });
+    if (dom.gistConnectBtn) dom.gistConnectBtn.disabled = false;
+  }
+
+  function handleGistDisconnect() {
+    window.clearTimeout(timers.gistSync);
+    timers.gistSync = null;
+    gistPendingPush = false;
+    gistSyncQueued = false;
+    saveGistConfig(null);
+    renderGistSyncUI("GitHub Cloud-Sync getrennt. Deine lokalen Daten bleiben erhalten.");
+  }
+
+  function requestPersistentStorage() {
+    if (navigator.storage && typeof navigator.storage.persist === "function") {
+      navigator.storage.persist().catch(() => {});
+    }
+  }
+
+  // =========================================================================
+  // 11. Theme & Service Worker
   // =========================================================================
   const colorSchemeMedia = window.matchMedia
     ? window.matchMedia("(prefers-color-scheme: dark)")
@@ -2390,6 +2758,27 @@
     });
 
     dom.managerFilter.addEventListener("change", renderManagerList);
+    if (dom.gistConnectForm) {
+      dom.gistConnectForm.addEventListener("submit", handleGistConnect);
+    }
+    if (dom.gistSyncNowBtn) {
+      dom.gistSyncNowBtn.addEventListener("click", () => {
+        syncWithGist({ pushLocal: true, silent: false, announceOnMain: true });
+      });
+    }
+    if (dom.gistDisconnectBtn) {
+      dom.gistDisconnectBtn.addEventListener("click", handleGistDisconnect);
+    }
+    window.addEventListener("online", () => {
+      if (loadGistConfig()) {
+        syncWithGist({ pushLocal: gistPendingPush, silent: true });
+      }
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && loadGistConfig()) {
+        syncWithGist({ pushLocal: gistPendingPush, silent: true });
+      }
+    });
     dom.shareSyncBtn.addEventListener("click", shareCurrentState);
     dom.exportBtn.addEventListener("click", exportStateAsJson);
     dom.importBtn.addEventListener("click", () => dom.importFileInput.click());
@@ -2423,6 +2812,11 @@
   bindEvents();
   initSwipeGestures();
   renderMainCard(false);
+  renderGistSyncUI();
+  requestPersistentStorage();
   registerServiceWorker();
   checkIncomingSyncHash();
+  if (loadGistConfig()) {
+    syncWithGist({ pushLocal: false, silent: true });
+  }
 })();

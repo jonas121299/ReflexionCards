@@ -9,9 +9,9 @@
   <meta name="apple-mobile-web-app-title" content="Impulskarten">
   <title>Impulskarten</title>
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg?v=15">
-  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=15">
-  <link rel="stylesheet" href="styles.css?v=15">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg?v=16">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=16">
+  <link rel="stylesheet" href="styles.css?v=16">
 </head>
 <body>
   <div class="app">
@@ -280,6 +280,45 @@
         </form>
       </section>
 
+      <section class="panel-section" aria-labelledby="cloud-sync-heading">
+        <h3 id="cloud-sync-heading" class="section-heading">GitHub Cloud-Sync (Auto-Backup)</h3>
+        <div class="cloud-sync-card">
+          <p id="gist-status-text" class="cloud-sync-status">
+            Nicht verbunden – dein Stand liegt aktuell nur im Browser.
+          </p>
+
+          <form id="gist-connect-form" class="cloud-sync-form">
+            <label for="gist-token-input" class="visually-hidden">GitHub Personal Access Token</label>
+            <input
+              type="password"
+              id="gist-token-input"
+              class="form-input"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="GitHub-Token (Scope: gist)"
+              required
+            >
+            <button type="submit" id="gist-connect-btn" class="secondary-btn secondary-btn-emphasis">
+              Verbinden &amp; synchronisieren
+            </button>
+          </form>
+
+          <div id="gist-connected-actions" class="backup-actions" hidden>
+            <button type="button" id="gist-sync-now-btn" class="secondary-btn">Jetzt synchronisieren</button>
+            <button type="button" id="gist-disconnect-btn" class="secondary-btn">Trennen</button>
+          </div>
+
+          <details class="cloud-sync-help">
+            <summary>Wie erstelle ich einen GitHub-Token?</summary>
+            <ol class="cloud-sync-steps">
+              <li>Auf GitHub unter <strong>Settings → Developer settings → Personal access tokens → Tokens (classic)</strong> auf <strong>Generate new token (classic)</strong> klicken.</li>
+              <li>Nur den Haken bei <strong>gist</strong> setzen, Token erzeugen und im Passwortmanager sichern.</li>
+              <li>Token hier einfügen. Nach einer Browser-Bereinigung oder auf einem zweiten Gerät reicht derselbe Token – dein privater Gist wird automatisch gefunden.</li>
+            </ol>
+          </details>
+        </div>
+      </section>
+
       <section class="panel-section" aria-labelledby="backup-heading">
         <h3 id="backup-heading" class="section-heading">Teilen &amp; sichern</h3>
         <div class="backup-actions">
@@ -323,7 +362,7 @@
     </div>
   </div>
 
-  <script src="cards.js?v=15"></script>
-  <script src="app.js?v=15"></script>
+  <script src="cards.js?v=16"></script>
+  <script src="app.js?v=16"></script>
 </body>
 </html>

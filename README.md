@@ -46,6 +46,16 @@ Minimalistische, lokal laufende Web-App (HTML, CSS, Vanilla JavaScript) für All
 - **Android (Chrome):** URL öffnen → Menü → **App installieren** bzw. **Zum Startbildschirm hinzufügen**.
 - **Desktop (Chrome / Edge):** URL öffnen → Installations-Symbol in der Adressleiste klicken.
 
+## Schutz vor Browser-Bereinigung (GitHub Cloud-Sync)
+
+Damit dein Fortschritt und eigene Karten selbst nach einer kompletten Browser-Bereinigung oder auf einem zweiten Gerät erhalten bleiben, bietet **Verwalten → GitHub Cloud-Sync** eine automatische Sicherung in einem privaten GitHub Gist:
+
+1. Auf GitHub unter **Settings → Developer settings → Personal access tokens → Tokens (classic)** einen Token mit ausschließlich dem Scope **`gist`** erstellen und im Passwortmanager sichern.
+2. In der App unter **Verwalten → GitHub Cloud-Sync** den Token einfügen und auf **Verbinden & synchronisieren** klicken.
+   - Die App legt automatisch einen privaten Gist (`impulskarten-state.json`) an und sichert ab sofort jede Änderung im Hintergrund.
+   - Nach einer Browser-Bereinigung oder auf einem weiteren Gerät reicht derselbe Token: Der bestehende private Gist wird automatisch gefunden und dein kompletter Stand wiederhergestellt.
+3. Zusätzlich fragt die App beim Browser `navigator.storage.persist()` an, um den lokalen Speicher vor automatischem Räumen zu schützen.
+
 ## Stand zwischen Geräten abgleichen (ohne Konto/Token)
 
 1. Auf Gerät A **Verwalten → Stand teilen** klicken.
