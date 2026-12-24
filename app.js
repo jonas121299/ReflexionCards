@@ -7,10 +7,15 @@
   const CONFIG = {
     STORAGE_KEY: "impulskarten_state_v1",
     THEME_KEY: "impulskarten_theme",
+    PREFS_KEY: "impulskarten_prefs_v1",
+    INTRO_SESSION_KEY: "impulskarten_intro_played_v1",
     GIST_CONFIG_KEY: "impulskarten_gist_sync_v1",
     GIST_FILENAME: "impulskarten-state.json",
     GIST_DESCRIPTION: "Impulskarten – Persoenlicher Sync-Stand",
     GIST_SYNC_DEBOUNCE_MS: 2000,
+    DEFER_DAYS_MS: 3 * 24 * 60 * 60 * 1000,
+    DEFER_MIN_CARDS: 3,
+    DEFER_MAX_CARDS: 5,
     SYNC_HASH_PREFIX: "#sync=",
     MAX_SYNC_URL_LENGTH: 8000,
     MAX_IMPORT_BYTES: 2 * 1024 * 1024, // 2 MB guard
@@ -102,6 +107,152 @@
       } catch {
         // Ignore unsupported environments
       }
+    }
+  }
+
+  // Lightweight Web Audio API analog sound synthesizer (opt-in, default OFF)
+  let sharedAudioCtx = null;
+
+  function getAudioContext() {
+    if (!prefs.soundEnabled) return null;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    try {
+      if (!sharedAudioCtx) sharedAudioCtx = new AudioCtx();
+      if (sharedAudioCtx.state === "suspended") {
+        sharedAudioCtx.resume().catch(() => {});
+      }
+      return sharedAudioCtx;
+    } catch {
+      return null;
+    }
+  }
+
+  function createNoiseBuffer(ctx, durationSec) {
+    const length = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < length; i += 1) {
+      const white = Math.random() * 2 - 1;
+      last = (last + 0.08 * white) / 1.08;
+      data[i] = last * 2.2;
+    }
+    return buffer;
+  }
+
+  function playPaperSlide() {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      const src = ctx.createBufferSource();
+      src.buffer = createNoiseBuffer(ctx, 0.14);
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.setValueAtTime(1100, now);
+      filter.frequency.exponentialRampToValueAtTime(520, now + 0.13);
+      filter.Q.value = 1.4;
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.055, now + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.135);
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(now);
+      src.stop(now + 0.14);
+    } catch {
+      // Ignore audio errors
+    }
+  }
+
+  function playStampThud() {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(105, now);
+      osc.frequency.exponentialRampToValueAtTime(46, now + 0.075);
+
+      const oscGain = ctx.createGain();
+      oscGain.gain.setValueAtTime(0.001, now);
+      oscGain.gain.linearRampToValueAtTime(0.11, now + 0.008);
+      oscGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.085);
+
+      osc.connect(oscGain);
+      oscGain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.09);
+
+      const tap = ctx.createBufferSource();
+      tap.buffer = createNoiseBuffer(ctx, 0.03);
+      const hp = ctx.createBiquadFilter();
+      hp.type = "bandpass";
+      hp.frequency.value = 720;
+      const tapGain = ctx.createGain();
+      tapGain.gain.setValueAtTime(0.04, now);
+      tapGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.028);
+
+      tap.connect(hp);
+      hp.connect(tapGain);
+      tapGain.connect(ctx.destination);
+      tap.start(now);
+      tap.stop(now + 0.03);
+    } catch {
+      // Ignore audio errors
+    }
+  }
+
+  function playCardFlip() {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      const src = ctx.createBufferSource();
+      src.buffer = createNoiseBuffer(ctx, 0.09);
+      const filter = ctx.createBiquadFilter();
+      filter.type = "highpass";
+      filter.frequency.value = 1400;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.04, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.085);
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(now);
+      src.stop(now + 0.09);
+    } catch {
+      // Ignore audio errors
+    }
+  }
+
+  function loadPrefs() {
+    try {
+      const raw = localStorage.getItem(CONFIG.PREFS_KEY);
+      if (!raw) return { lowEnergyMode: false, soundEnabled: false };
+      const parsed = JSON.parse(raw);
+      return {
+        lowEnergyMode: Boolean(parsed && parsed.lowEnergyMode),
+        soundEnabled: Boolean(parsed && parsed.soundEnabled)
+      };
+    } catch {
+      return { lowEnergyMode: false, soundEnabled: false };
+    }
+  }
+
+  function savePrefs() {
+    try {
+      localStorage.setItem(CONFIG.PREFS_KEY, JSON.stringify(prefs));
+    } catch {
+      // Ignore storage errors
     }
   }
 
@@ -340,11 +491,29 @@
       reflectionBag.splice(0, reflectionBag.length, ...freshBag);
     }
 
+    const deferredChallenges = {};
+    if (raw.deferredChallenges && typeof raw.deferredChallenges === "object") {
+      Object.keys(raw.deferredChallenges).forEach((cardId) => {
+        if (!challengeSet.has(cardId) || completedChallenges[cardId]) return;
+        const item = raw.deferredChallenges[cardId];
+        if (!item || typeof item !== "object") return;
+        const dueAt = typeof item.dueAt === "string" ? item.dueAt : new Date().toISOString();
+        const deferredAt =
+          typeof item.deferredAt === "string" ? item.deferredAt : new Date().toISOString();
+        const cardsRemaining =
+          typeof item.cardsRemaining === "number" && Number.isFinite(item.cardsRemaining)
+            ? Math.max(0, Math.round(item.cardsRemaining))
+            : CONFIG.DEFER_MIN_CARDS;
+        deferredChallenges[cardId] = { deferredAt, dueAt, cardsRemaining };
+      });
+    }
+
     return {
       version: 3,
       cards,
       challengeQueue,
       completedChallenges,
+      deferredChallenges,
       rhythmStep: raw.rhythmStep === "reflection" ? "reflection" : "challenge",
       currentReflectionId,
       reflectionBag,
@@ -377,6 +546,7 @@
       cards: baseCards,
       challengeQueue: [],
       completedChallenges: {},
+      deferredChallenges: {},
       rhythmStep: "challenge",
       currentReflectionId: null,
       reflectionBag: [],
@@ -408,6 +578,7 @@
       currentState.reflectionBag = currentState.reflectionBag.filter((id) => !removedIds.has(id));
       removedIds.forEach((id) => {
         delete currentState.completedChallenges[id];
+        if (currentState.deferredChallenges) delete currentState.deferredChallenges[id];
         delete currentState.drafts[id];
       });
       if (removedIds.has(currentState.currentReflectionId)) {
@@ -489,6 +660,7 @@
       cards: stateObj.cards,
       challengeQueue: stateObj.challengeQueue,
       completedChallenges: stateObj.completedChallenges,
+      deferredChallenges: stateObj.deferredChallenges || {},
       rhythmStep: stateObj.rhythmStep,
       currentReflectionId: stateObj.currentReflectionId,
       reflectionBag: stateObj.reflectionBag,
@@ -581,11 +753,21 @@
       }
     });
 
+    const mergedDeferred = { ...(localState.deferredChallenges || {}) };
+    Object.entries(incomingState.deferredChallenges || {}).forEach(([cardId, inc]) => {
+      if (!survivingIds.has(cardId) || mergedCompleted[cardId]) return;
+      const loc = mergedDeferred[cardId];
+      if (!loc || toTimestamp(inc.deferredAt) > toTimestamp(loc.deferredAt)) {
+        mergedDeferred[cardId] = inc;
+      }
+    });
+
     const merged = normalizeState({
       version: 3,
       cards: mergedCards,
       challengeQueue: localState.challengeQueue,
       completedChallenges: mergedCompleted,
+      deferredChallenges: mergedDeferred,
       rhythmStep: localState.rhythmStep,
       currentReflectionId: localState.currentReflectionId,
       reflectionBag: localState.reflectionBag,
@@ -691,10 +873,12 @@
   // =========================================================================
   // 5. App Runtime State & DOM References
   // =========================================================================
+  let prefs = loadPrefs();
   let state = loadState();
   let activeMode = "rhythm";
   let pendingSyncState = null;
   let isAnimatingSwipe = false;
+  let isCardFlipped = false;
   let lastUndoSnapshot = null;
   let nextReflectionId = null;
   let lastPreviewKey = "";
@@ -711,9 +895,11 @@
     noteSave: null,
     undo: null,
     cardTransition: null,
+    stampHold: null,
     swipeComplete: null,
     appNotice: null,
-    gistSync: null
+    gistSync: null,
+    introCleanup: null
   };
 
   const dom = {
@@ -721,8 +907,7 @@
     themeColorMeta: document.getElementById("theme-color-meta"),
     filterButtons: document.querySelectorAll(".filter-btn"),
     themeToggleBtn: document.getElementById("theme-toggle-btn"),
-    iconMoon: document.getElementById("icon-moon"),
-    iconSun: document.getElementById("icon-sun"),
+    themeToggleLabel: document.getElementById("theme-toggle-label"),
 
     openProgressBtn: document.getElementById("open-progress-btn"),
     closeProgressBtn: document.getElementById("close-progress-btn"),
@@ -736,8 +921,13 @@
     managerPanel: document.getElementById("manager-panel"),
 
     cardLiveStatus: document.getElementById("card-live-status"),
-    cardStackLipBack: document.getElementById("card-stack-lip-back"),
-    cardStackLip: document.getElementById("card-stack-lip"),
+    lowEnergyIndicator: document.getElementById("low-energy-indicator"),
+    cardStackLips: [
+      document.getElementById("card-stack-lip-1"),
+      document.getElementById("card-stack-lip-2"),
+      document.getElementById("card-stack-lip-3"),
+      document.getElementById("card-stack-lip-4")
+    ],
     cardFooterRow: document.getElementById("card-footer-row"),
     cardNext: document.getElementById("card-next"),
     cardNextCategory: document.getElementById("card-next-category"),
@@ -746,6 +936,8 @@
     swipeBadgeLeft: document.getElementById("swipe-badge-left"),
     swipeBadgeRight: document.getElementById("swipe-badge-right"),
     cardDisplay: document.getElementById("card-display"),
+    cardFlipInner: document.getElementById("card-flip-inner"),
+    cardStamp: document.getElementById("card-stamp"),
     cardCategory: document.getElementById("card-category"),
     cardStepHint: document.getElementById("card-step-hint"),
     cardTodayContext: document.getElementById("card-today-context"),
@@ -756,7 +948,8 @@
     difficultyButtons: document.querySelectorAll(".difficulty-btn"),
     toggleNoteBtn: document.getElementById("toggle-note-btn"),
     toggleNoteLabel: document.getElementById("toggle-note-label"),
-    noteBox: document.getElementById("note-box"),
+    noteHasDot: document.getElementById("note-has-dot"),
+    flipBackBtn: document.getElementById("flip-back-btn"),
     cardNoteInput: document.getElementById("card-note"),
     noteFeedback: document.getElementById("note-feedback"),
 
@@ -775,10 +968,14 @@
     restartChallengesBtn: document.getElementById("restart-challenges-btn"),
 
     progressFraction: document.getElementById("progress-fraction"),
-    progressPercent: document.getElementById("progress-percent"),
-    progressBarFill: document.getElementById("progress-bar-fill"),
     progressWeekSummary: document.getElementById("progress-week-summary"),
     progressCaption: document.getElementById("progress-caption"),
+    stampGrid: document.getElementById("stamp-grid"),
+    stampDetail: document.getElementById("stamp-detail"),
+    stampDetailMeta: document.getElementById("stamp-detail-meta"),
+    stampDetailText: document.getElementById("stamp-detail-text"),
+    stampDetailNote: document.getElementById("stamp-detail-note"),
+    closeStampDetailBtn: document.getElementById("close-stamp-detail-btn"),
     statChallengesDone: document.getElementById("stat-challenges-done"),
     statHardDone: document.getElementById("stat-hard-done"),
     statReflectionsDone: document.getElementById("stat-reflections-done"),
@@ -790,6 +987,8 @@
     historyFilter: document.getElementById("history-filter"),
     historyList: document.getElementById("history-list"),
 
+    prefLowEnergy: document.getElementById("pref-low-energy"),
+    prefSound: document.getElementById("pref-sound"),
     addCardForm: document.getElementById("add-card-form"),
     newCardText: document.getElementById("new-card-text"),
     newCardCategory: document.getElementById("new-card-category"),
@@ -980,10 +1179,61 @@
     return state.rhythmStep;
   }
 
+  function getEffectiveChallengeQueue() {
+    if (!prefs.lowEnergyMode) return state.challengeQueue;
+    return state.challengeQueue.filter((id) => {
+      const c = getCardById(id);
+      return c && c.level === "leicht";
+    });
+  }
+
+  function promoteDueDeferredChallenges(preserveFront) {
+    if (!state.deferredChallenges) state.deferredChallenges = {};
+    const nowMs = Date.now();
+    const dueIds = [];
+
+    Object.entries(state.deferredChallenges).forEach(([cardId, info]) => {
+      if (state.completedChallenges[cardId] || !state.challengeQueue.includes(cardId)) {
+        delete state.deferredChallenges[cardId];
+        return;
+      }
+      if (nowMs >= toTimestamp(info.dueAt) || info.cardsRemaining <= 0) {
+        dueIds.push({ cardId, dueAtMs: toTimestamp(info.dueAt) });
+      }
+    });
+
+    if (dueIds.length === 0) return;
+    dueIds.sort((a, b) => a.dueAtMs - b.dueAtMs);
+
+    const activeId = preserveFront ? state.challengeQueue[0] : null;
+    dueIds.forEach(({ cardId }) => {
+      if (cardId === activeId) {
+        delete state.deferredChallenges[cardId];
+        return;
+      }
+      state.challengeQueue = state.challengeQueue.filter((id) => id !== cardId);
+      const insertPos = preserveFront && state.challengeQueue.length > 0 ? 1 : 0;
+      state.challengeQueue.splice(insertPos, 0, cardId);
+      delete state.deferredChallenges[cardId];
+    });
+  }
+
+  function advanceDeferredCounters(excludeCardId) {
+    if (!state.deferredChallenges) return;
+    Object.keys(state.deferredChallenges).forEach((cardId) => {
+      if (cardId === excludeCardId) return;
+      const info = state.deferredChallenges[cardId];
+      if (info && typeof info.cardsRemaining === "number" && info.cardsRemaining > 0) {
+        info.cardsRemaining -= 1;
+      }
+    });
+  }
+
   function getActiveCard() {
     const category = getActiveCategoryToShow();
     if (category === "challenge") {
-      return state.challengeQueue.length > 0 ? getCardById(state.challengeQueue[0]) : null;
+      const queue = getEffectiveChallengeQueue();
+      return queue.length > 0 ? getCardById(queue[0]) : null;
     }
     if (!state.currentReflectionId || !getCardById(state.currentReflectionId)) {
       pickNextReflection(false);
@@ -1048,7 +1298,10 @@
         note: (draft.note || "").trim(),
         completedAt: now
       };
+      if (state.deferredChallenges) delete state.deferredChallenges[card.id];
       state.challengeQueue = state.challengeQueue.filter((id) => id !== card.id);
+      advanceDeferredCounters(card.id);
+      promoteDueDeferredChallenges(false);
       delete state.drafts[card.id];
       if (activeMode === "rhythm" && getCardsByCategory("reflection").length > 0) {
         state.rhythmStep = "reflection";
@@ -1066,7 +1319,8 @@
   }
 
   function getNextChallengeAfterSkip(currentCard) {
-    const rest = state.challengeQueue.slice(1);
+    const effective = getEffectiveChallengeQueue();
+    const rest = effective.filter((id) => id !== currentCard.id);
     if (rest.length === 0) return currentCard;
     if (currentCard.level === "fordernd") {
       const firstNext = getCardById(rest[0]);
@@ -1088,7 +1342,7 @@
     if (!card) return;
 
     if (card.category === "challenge") {
-      const rest = state.challengeQueue.slice(1);
+      const rest = state.challengeQueue.filter((id) => id !== card.id);
       if (rest.length === 0) {
         state.challengeQueue = [card.id];
       } else {
@@ -1105,10 +1359,22 @@
             }
           }
         }
-        const minIdx = Math.max(1, Math.floor(rest.length / 2));
-        const insertIndex = minIdx + Math.floor(Math.random() * (rest.length - minIdx + 1));
+        // Smart "Später" deferral: reappear after 3 days or 3-5 other cards
+        const deferSteps =
+          CONFIG.DEFER_MIN_CARDS +
+          Math.floor(Math.random() * (CONFIG.DEFER_MAX_CARDS - CONFIG.DEFER_MIN_CARDS + 1));
+        const nowMs = Date.now();
+        if (!state.deferredChallenges) state.deferredChallenges = {};
+        state.deferredChallenges[card.id] = {
+          deferredAt: new Date(nowMs).toISOString(),
+          dueAt: new Date(nowMs + CONFIG.DEFER_DAYS_MS).toISOString(),
+          cardsRemaining: deferSteps
+        };
+        const insertIndex = Math.min(rest.length, deferSteps);
         rest.splice(insertIndex, 0, card.id);
         state.challengeQueue = rest;
+        advanceDeferredCounters(card.id);
+        promoteDueDeferredChallenges(true);
       }
     } else {
       pickNextReflection(true);
@@ -1119,17 +1385,39 @@
   }
 
   // =========================================================================
-  // 7. Main Card Rendering, Undo & Swipe Physics
+  // 7. Main Card Rendering, 3D Note Flip, Undo & Swipe Physics
   // =========================================================================
-  function setNoteExpanded(expanded) {
-    dom.noteBox.hidden = !expanded;
-    dom.toggleNoteBtn.setAttribute("aria-expanded", String(expanded));
+  function updateNoteDot() {
+    if (!dom.noteHasDot) return;
     const hasText = dom.cardNoteInput.value.trim().length > 0;
-    dom.toggleNoteLabel.textContent = expanded
-      ? "Notiz schließen"
-      : hasText
-        ? "Notiz öffnen"
-        : "Notiz";
+    dom.noteHasDot.hidden = !hasText;
+  }
+
+  function setNoteExpanded(expanded, withFeedback) {
+    isCardFlipped = Boolean(expanded);
+    dom.cardDisplay.classList.toggle("is-flipped", isCardFlipped);
+    dom.toggleNoteBtn.setAttribute("aria-expanded", String(isCardFlipped));
+    updateNoteDot();
+    if (withFeedback) {
+      triggerHaptic(10);
+      playCardFlip();
+    }
+    if (isCardFlipped) {
+      window.setTimeout(() => {
+        if (isCardFlipped && dom.cardNoteInput) {
+          dom.cardNoteInput.focus({ preventScroll: true });
+        }
+      }, prefersReducedMotion() ? 0 : 220);
+    } else {
+      flushPendingSave(false);
+    }
+  }
+
+  function updateStackThickness(remainingCount) {
+    const thresholds = [2, 10, 35, 65];
+    dom.cardStackLips.forEach((lip, idx) => {
+      if (lip) lip.hidden = remainingCount < thresholds[idx];
+    });
   }
 
   function formatChallengeStepHint(remaining) {
@@ -1178,22 +1466,27 @@
             };
           }
         }
-        if (state.challengeQueue.length > 1) {
-          const nextChallenge = getCardById(state.challengeQueue[1]);
+        const effQueue = getEffectiveChallengeQueue();
+        if (effQueue.length > 1) {
+          const nextChallenge = getCardById(effQueue[1]);
           if (nextChallenge) {
             return {
               type: "card",
               card: nextChallenge,
               categoryLabel: CATEGORY_LABELS.challenge,
-              stepHint: formatChallengeStepHint(state.challengeQueue.length - 1)
+              stepHint: formatChallengeStepHint(effQueue.length - 1)
             };
           }
         }
         if (totalChallenges > 0) {
           return {
             type: "complete",
-            categoryLabel: "Alle Challenges gemeistert",
-            text: `Du hast alle ${totalChallenges} Alltags-Challenges dieser Runde umgesetzt. Schau in deinen Fortschritt oder starte eine neue Runde.`
+            categoryLabel: prefs.lowEnergyMode
+              ? "Alle leichten Challenges geschafft"
+              : "Alle Challenges gemeistert",
+            text: prefs.lowEnergyMode
+              ? "Im Wenig-Energie-Modus sind alle leichten Challenges erledigt. Du kannst den Modus jederzeit deaktivieren."
+              : `Du hast alle ${totalChallenges} Alltags-Challenges dieser Runde umgesetzt. Schau in deinen Fortschritt oder starte eine neue Runde.`
           };
         }
         return null;
@@ -1206,20 +1499,21 @@
         type: "card",
         card: nextChallenge,
         categoryLabel: CATEGORY_LABELS.challenge,
-        stepHint: formatChallengeStepHint(state.challengeQueue.length)
+        stepHint: formatChallengeStepHint(getEffectiveChallengeQueue().length)
       };
     }
 
     // Current card is reflection
     if (direction === "right" && activeMode === "rhythm") {
-      if (state.challengeQueue.length > 0) {
-        const nextChallenge = getCardById(state.challengeQueue[0]);
+      const effQueue = getEffectiveChallengeQueue();
+      if (effQueue.length > 0) {
+        const nextChallenge = getCardById(effQueue[0]);
         if (nextChallenge) {
           return {
             type: "card",
             card: nextChallenge,
             categoryLabel: CATEGORY_LABELS.challenge,
-            stepHint: formatChallengeStepHint(state.challengeQueue.length)
+            stepHint: formatChallengeStepHint(effQueue.length)
           };
         }
       }
@@ -1257,27 +1551,60 @@
 
     if (!preview) {
       dom.cardNext.hidden = true;
-      if (dom.cardStackLip) dom.cardStackLip.hidden = true;
-      if (dom.cardStackLipBack) dom.cardStackLipBack.hidden = true;
+      updateStackThickness(0);
       return;
     }
 
     dom.cardNext.hidden = false;
     if (preview.type === "complete") {
-      if (dom.cardStackLip) dom.cardStackLip.hidden = true;
-      if (dom.cardStackLipBack) dom.cardStackLipBack.hidden = true;
+      updateStackThickness(0);
       dom.cardNextCategory.textContent = preview.categoryLabel;
       dom.cardNextStepHint.textContent = "";
       dom.cardNextText.textContent = preview.text;
       dom.cardNextText.classList.add("card-empty");
     } else {
-      if (dom.cardStackLip) dom.cardStackLip.hidden = false;
-      if (dom.cardStackLipBack) dom.cardStackLipBack.hidden = false;
+      const current = getActiveCard();
+      const remainingCount =
+        current && current.category === "reflection"
+          ? getCardsByCategory("reflection").length
+          : getEffectiveChallengeQueue().length;
+      updateStackThickness(remainingCount);
       dom.cardNextCategory.textContent = preview.categoryLabel;
       dom.cardNextStepHint.textContent = preview.stepHint;
       dom.cardNextText.textContent = preview.card.text;
       dom.cardNextText.classList.remove("card-empty");
     }
+  }
+
+  function clearIntroAnimation() {
+    window.clearTimeout(timers.introCleanup);
+    timers.introCleanup = null;
+    if (dom.appRoot) {
+      dom.appRoot.classList.remove("is-intro-animating", "is-intro-reduced");
+    }
+  }
+
+  function playIntroAnimationOnce() {
+    if (!dom.appRoot) return;
+    let alreadyPlayed = false;
+    try {
+      alreadyPlayed = sessionStorage.getItem(CONFIG.INTRO_SESSION_KEY) === "1";
+      if (!alreadyPlayed) {
+        sessionStorage.setItem(CONFIG.INTRO_SESSION_KEY, "1");
+      }
+    } catch {
+      alreadyPlayed = false;
+    }
+    if (alreadyPlayed) return;
+
+    if (prefersReducedMotion()) {
+      dom.appRoot.classList.add("is-intro-reduced");
+      timers.introCleanup = window.setTimeout(clearIntroAnimation, 260);
+      return;
+    }
+
+    dom.appRoot.classList.add("is-intro-animating");
+    timers.introCleanup = window.setTimeout(clearIntroAnimation, 960);
   }
 
   function triggerCardEnterAnimation(mode) {
@@ -1291,6 +1618,7 @@
   function resetSwipeVisuals(instant) {
     if (instant) {
       dom.cardDisplay.classList.add("no-transition");
+      dom.cardNext.classList.add("no-transition");
     }
     dom.cardDisplay.style.transform = "";
     dom.cardDisplay.style.opacity = "";
@@ -1300,9 +1628,16 @@
       "is-tilting-left",
       "is-tilting-right"
     );
+    dom.cardNext.style.transform = "";
+    dom.cardNext.style.opacity = "";
+    dom.cardNext.classList.remove("is-dragging", "is-promoting");
+    if (dom.cardStamp) {
+      dom.cardStamp.classList.remove("is-stamped");
+    }
     if (instant) {
       void dom.cardDisplay.offsetWidth;
       dom.cardDisplay.classList.remove("no-transition");
+      dom.cardNext.classList.remove("no-transition");
     }
     dom.swipeBadgeLeft.style.opacity = "0";
     dom.swipeBadgeLeft.style.transform = "scale(0.92)";
@@ -1319,9 +1654,13 @@
     const applyUpdate = () => {
       resetSwipeVisuals(true);
       dom.cardNext.style.visibility = "";
+      if (dom.lowEnergyIndicator) {
+        dom.lowEnergyIndicator.hidden = !prefs.lowEnergyMode;
+      }
 
       if (!card) {
         document.body.dataset.cardKind = "challenge";
+        setNoteExpanded(false, false);
         dom.cardDisplay.classList.remove("is-swipeable");
         renderNextCard("right", true);
         if (dom.cardFooterRow) dom.cardFooterRow.hidden = true;
@@ -1333,7 +1672,12 @@
           dom.cardTodayContext.hidden = true;
         }
 
-        if (categoryToShow === "challenge" && totalChallenges > 0) {
+        if (categoryToShow === "challenge" && prefs.lowEnergyMode && state.challengeQueue.length > 0) {
+          dom.cardCategory.textContent = "Alle leichten Challenges geschafft";
+          dom.cardText.textContent =
+            "Alle leichten Alltags-Challenges sind erledigt. Deaktiviere oben den Wenig-Energie-Modus, um mit den übrigen Karten weiterzumachen.";
+          dom.deckCompleteArea.hidden = true;
+        } else if (categoryToShow === "challenge" && totalChallenges > 0) {
           dom.cardCategory.textContent = "Alle Challenges gemeistert";
           dom.cardText.textContent = `Du hast alle ${totalChallenges} Alltags-Challenges dieser Runde umgesetzt. Schau in deinen Fortschritt oder starte eine neue Runde.`;
           dom.deckCompleteArea.hidden = false;
@@ -1362,7 +1706,7 @@
       const draft = state.drafts[card.id] || { difficulty: null, note: "" };
 
       if (card.category === "challenge") {
-        dom.cardStepHint.textContent = formatChallengeStepHint(state.challengeQueue.length);
+        dom.cardStepHint.textContent = formatChallengeStepHint(getEffectiveChallengeQueue().length);
         dom.difficultySection.hidden = false;
         dom.swipeBadgeLeft.textContent = "Später nochmal";
         dom.swipeBadgeRight.textContent = "Gemacht";
@@ -1410,7 +1754,7 @@
 
       dom.cardNoteInput.value = draft.note || "";
       dom.noteFeedback.textContent = "";
-      setNoteExpanded(Boolean(draft.note && draft.note.trim()));
+      setNoteExpanded(false, false);
       renderNextCard("right", true);
 
       if (dom.cardLiveStatus) {
@@ -1460,6 +1804,8 @@
   }
 
   function cancelPendingSwipe() {
+    window.clearTimeout(timers.stampHold);
+    timers.stampHold = null;
     window.clearTimeout(timers.swipeComplete);
     timers.swipeComplete = null;
     window.clearTimeout(timers.cardTransition);
@@ -1472,7 +1818,7 @@
 
   function animateCardAction(direction) {
     const activeCard = getActiveCard();
-    if (isAnimatingSwipe || !activeCard) return;
+    if (isAnimatingSwipe || isCardFlipped || !activeCard) return;
 
     isAnimatingSwipe = true;
     window.clearTimeout(timers.cardTransition);
@@ -1493,6 +1839,7 @@
     triggerHaptic(12);
     renderNextCard(direction);
     dom.cardDisplay.classList.remove("is-undo-entering", "is-dragging");
+    dom.cardNext.classList.remove("is-dragging");
 
     if (prefersReducedMotion()) {
       if (direction === "right") {
@@ -1505,31 +1852,51 @@
       return;
     }
 
-    window.requestAnimationFrame(() => {
-      const flyDistance = Math.max(window.innerWidth * 0.72, 420);
-      const sign = direction === "right" ? 1 : -1;
+    const startFlyOut = () => {
+      window.requestAnimationFrame(() => {
+        const flyDistance = Math.max(window.innerWidth * 0.72, 420);
+        const sign = direction === "right" ? 1 : -1;
 
-      dom.cardDisplay.classList.add("is-flying");
-      dom.cardDisplay.style.transform = `translateX(${Math.round(sign * flyDistance)}px) translateY(28px) rotate(${sign * 22}deg)`;
-      dom.cardDisplay.style.opacity = "0";
+        dom.cardDisplay.classList.add("is-flying");
+        dom.cardDisplay.style.transform = `translateX(${Math.round(sign * flyDistance)}px) translateY(28px) rotate(${sign * 22}deg)`;
+        dom.cardDisplay.style.opacity = "0";
 
-      const activeBadge = direction === "right" ? dom.swipeBadgeRight : dom.swipeBadgeLeft;
-      const inactiveBadge = direction === "right" ? dom.swipeBadgeLeft : dom.swipeBadgeRight;
-      activeBadge.style.opacity = "1";
-      activeBadge.style.transform = "scale(1)";
-      inactiveBadge.style.opacity = "0";
+        dom.cardNext.style.transform = "";
+        dom.cardNext.style.opacity = "";
+        dom.cardNext.classList.add("is-promoting");
 
-      timers.swipeComplete = window.setTimeout(() => {
-        timers.swipeComplete = null;
-        if (direction === "right") {
-          completeCurrentCard();
-        } else {
-          skipCurrentCard();
-        }
-        showUndoBar(undoMessage, undoSnapshot);
-        isAnimatingSwipe = false;
-      }, 260);
-    });
+        const activeBadge = direction === "right" ? dom.swipeBadgeRight : dom.swipeBadgeLeft;
+        const inactiveBadge = direction === "right" ? dom.swipeBadgeLeft : dom.swipeBadgeRight;
+        activeBadge.style.opacity = "1";
+        activeBadge.style.transform = "scale(1)";
+        inactiveBadge.style.opacity = "0";
+
+        timers.swipeComplete = window.setTimeout(() => {
+          timers.swipeComplete = null;
+          if (direction === "right") {
+            completeCurrentCard();
+          } else {
+            skipCurrentCard();
+          }
+          showUndoBar(undoMessage, undoSnapshot);
+          isAnimatingSwipe = false;
+        }, 255);
+      });
+    };
+
+    if (direction === "right" && dom.cardStamp) {
+      playStampThud();
+      dom.cardStamp.textContent = activeCard.category === "challenge" ? "Gemacht" : "Reflektiert";
+      dom.cardStamp.classList.add("is-stamped");
+      timers.stampHold = window.setTimeout(() => {
+        timers.stampHold = null;
+        playPaperSlide();
+        startFlyOut();
+      }, 175);
+    } else {
+      playPaperSlide();
+      startFlyOut();
+    }
   }
 
   function initSwipeGestures() {
@@ -1557,7 +1924,8 @@
     };
 
     dom.cardDisplay.addEventListener("pointerdown", (event) => {
-      if (isAnimatingSwipe || !getActiveCard()) return;
+      clearIntroAnimation();
+      if (isAnimatingSwipe || isCardFlipped || !getActiveCard()) return;
       if (event.button && event.button !== 0) return;
       if (event.target.closest("button, textarea, input, select")) return;
 
@@ -1590,6 +1958,7 @@
           return;
         }
         dom.cardDisplay.classList.add("is-dragging");
+        dom.cardNext.classList.add("is-dragging");
         try {
           dom.cardDisplay.setPointerCapture(pointerId);
           hasPointerCapture = true;
@@ -1617,6 +1986,12 @@
       const rotation = Math.max(-20, Math.min(20, dx * 0.11));
       const arcY = Math.min(16, Math.abs(dx) * 0.055);
       dom.cardDisplay.style.transform = `translateX(${dx}px) translateY(${arcY.toFixed(1)}px) rotate(${rotation.toFixed(2)}deg)`;
+
+      const nextY = 5 * (1 - ratio);
+      const nextScale = 0.982 + ratio * 0.018;
+      const nextOpacity = 0.94 + ratio * 0.06;
+      dom.cardNext.style.transform = `translateY(${nextY.toFixed(2)}px) scale(${nextScale.toFixed(4)})`;
+      dom.cardNext.style.opacity = nextOpacity.toFixed(3);
 
       if (dx > 16) {
         dom.cardDisplay.classList.add("is-tilting-right");
@@ -1705,6 +2080,7 @@
     cancelPendingSwipe();
     hideUndoBar();
     state.completedChallenges = {};
+    state.deferredChallenges = {};
     state.history = [];
     state.drafts = {};
     state.challengeQueue = buildFreshChallengeQueue(
@@ -1728,6 +2104,7 @@
   function restartChallengeRound() {
     hideUndoBar();
     state.completedChallenges = {};
+    state.deferredChallenges = {};
     state.challengeQueue = buildFreshChallengeQueue(
       getCardsByCategory("challenge"),
       state.completedChallenges
@@ -1740,12 +2117,74 @@
   function renderProgressPanel() {
     const totalChallenges = getCardsByCategory("challenge").length;
     const doneChallenges = Object.keys(state.completedChallenges).length;
-    const percent =
-      totalChallenges > 0 ? Math.round((doneChallenges / totalChallenges) * 100) : 0;
 
     dom.progressFraction.textContent = `${doneChallenges} / ${totalChallenges}`;
-    dom.progressPercent.textContent = `${percent} %`;
-    dom.progressBarFill.style.width = `${percent}%`;
+
+    // Render analog 90-box stamp card grid
+    if (dom.stampGrid) {
+      const completedEntries = Object.entries(state.completedChallenges)
+        .map(([cardId, info]) => {
+          const card = getCardById(cardId);
+          const histMatch = state.history.find(
+            (h) => h.category === "challenge" && h.cardId === cardId
+          );
+          return {
+            cardId,
+            text: (card && card.text) || (histMatch && histMatch.text) || "",
+            difficulty: info.difficulty || null,
+            note: info.note || "",
+            completedAt: info.completedAt || ""
+          };
+        })
+        .sort((a, b) => toTimestamp(a.completedAt) - toTimestamp(b.completedAt));
+
+      const slotCount = Math.max(totalChallenges, completedEntries.length);
+      const gridFrag = document.createDocumentFragment();
+      if (dom.stampDetail) dom.stampDetail.hidden = true;
+
+      for (let i = 0; i < slotCount; i += 1) {
+        const entry = completedEntries[i];
+        if (entry) {
+          const cell = createEl("button", "stamp-cell is-done");
+          cell.type = "button";
+          cell.setAttribute("role", "listitem");
+          cell.setAttribute(
+            "aria-label",
+            `Challenge ${i + 1} erledigt am ${formatDate(entry.completedAt)}`
+          );
+          cell.addEventListener("click", () => {
+            dom.stampGrid.querySelectorAll(".is-active-detail").forEach((el) => {
+              el.classList.remove("is-active-detail");
+            });
+            cell.classList.add("is-active-detail");
+            if (dom.stampDetail) {
+              const parts = [];
+              if (entry.completedAt) parts.push(formatDate(entry.completedAt));
+              if (entry.difficulty && DIFFICULTY_LABELS[entry.difficulty]) {
+                parts.push(DIFFICULTY_LABELS[entry.difficulty]);
+              }
+              dom.stampDetailMeta.textContent = parts.join(" · ") || "Erledigt";
+              dom.stampDetailText.textContent = entry.text;
+              if (entry.note && entry.note.trim()) {
+                dom.stampDetailNote.textContent = entry.note.trim();
+                dom.stampDetailNote.hidden = false;
+              } else {
+                dom.stampDetailNote.textContent = "";
+                dom.stampDetailNote.hidden = true;
+              }
+              dom.stampDetail.hidden = false;
+            }
+          });
+          gridFrag.appendChild(cell);
+        } else {
+          const emptyCell = createEl("span", "stamp-cell");
+          emptyCell.setAttribute("role", "listitem");
+          emptyCell.setAttribute("aria-label", `Offener Platz ${i + 1}`);
+          gridFrag.appendChild(emptyCell);
+        }
+      }
+      dom.stampGrid.replaceChildren(gridFrag);
+    }
 
     let challengeDoneCount = 0;
     let hardCount = 0;
@@ -2018,6 +2457,7 @@
     state.challengeQueue = state.challengeQueue.filter((id) => id !== cardId);
     state.reflectionBag = (state.reflectionBag || []).filter((id) => id !== cardId);
     delete state.completedChallenges[cardId];
+    if (state.deferredChallenges) delete state.deferredChallenges[cardId];
     delete state.drafts[cardId];
     if (state.currentReflectionId === cardId) pickNextReflection(false);
     state.deleted[cardId] = new Date().toISOString();
@@ -2605,8 +3045,9 @@
   function applyTheme(theme) {
     const isDark = theme === "dark";
     document.documentElement.setAttribute("data-theme", theme);
-    dom.iconMoon.hidden = isDark;
-    dom.iconSun.hidden = !isDark;
+    if (dom.themeToggleLabel) {
+      dom.themeToggleLabel.textContent = isDark ? "Hell" : "Dunkel";
+    }
     dom.themeToggleBtn.setAttribute(
       "aria-label",
       isDark ? "Hellen Modus aktivieren" : "Dunklen Modus aktivieren"
@@ -2730,20 +3171,58 @@
     });
 
     dom.toggleNoteBtn.addEventListener("click", () => {
-      const opening = dom.noteBox.hidden;
-      setNoteExpanded(opening);
-      if (opening) {
-        dom.cardNoteInput.focus();
-        if (typeof dom.cardNoteInput.scrollIntoView === "function") {
-          dom.cardNoteInput.scrollIntoView({ behavior: "smooth", block: "nearest" });
-        }
-      }
+      setNoteExpanded(!isCardFlipped, true);
     });
+
+    if (dom.flipBackBtn) {
+      dom.flipBackBtn.addEventListener("click", () => {
+        setNoteExpanded(false, true);
+      });
+    }
+
+    if (dom.lowEnergyIndicator) {
+      dom.lowEnergyIndicator.addEventListener("click", () => {
+        prefs.lowEnergyMode = false;
+        savePrefs();
+        if (dom.prefLowEnergy) dom.prefLowEnergy.checked = false;
+        renderMainCard(false);
+      });
+    }
+
+    if (dom.prefLowEnergy) {
+      dom.prefLowEnergy.checked = prefs.lowEnergyMode;
+      dom.prefLowEnergy.addEventListener("change", () => {
+        prefs.lowEnergyMode = dom.prefLowEnergy.checked;
+        savePrefs();
+        renderMainCard(false);
+      });
+    }
+
+    if (dom.prefSound) {
+      dom.prefSound.checked = prefs.soundEnabled;
+      dom.prefSound.addEventListener("change", () => {
+        prefs.soundEnabled = dom.prefSound.checked;
+        savePrefs();
+        if (prefs.soundEnabled) playCardFlip();
+      });
+    }
+
+    if (dom.closeStampDetailBtn) {
+      dom.closeStampDetailBtn.addEventListener("click", () => {
+        if (dom.stampDetail) dom.stampDetail.hidden = true;
+        if (dom.stampGrid) {
+          dom.stampGrid.querySelectorAll(".is-active-detail").forEach((el) => {
+            el.classList.remove("is-active-detail");
+          });
+        }
+      });
+    }
 
     dom.cardNoteInput.addEventListener("input", () => {
       const card = getActiveCard();
       if (!card) return;
       updateDraft(card.id, { note: dom.cardNoteInput.value }, { debounce: true });
+      updateNoteDot();
     });
 
     dom.cardNoteInput.addEventListener("blur", () => {
@@ -2807,6 +3286,7 @@
         if (!dom.syncDialog.hidden) closeSyncDialog();
         else if (!dom.progressPanel.hidden) closeProgress();
         else if (!dom.managerPanel.hidden) closeManager();
+        else if (isCardFlipped) setNoteExpanded(false, true);
         return;
       }
 
@@ -2905,9 +3385,11 @@
   }
 
   initTheme();
+  promoteDueDeferredChallenges(false);
   bindEvents();
   initSwipeGestures();
   renderMainCard(false);
+  playIntroAnimationOnce();
   renderGistSyncUI();
   requestPersistentStorage();
   registerServiceWorker();

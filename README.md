@@ -1,30 +1,32 @@
-# Impulskarten (Version 1.0)
+# Impulskarten (Version 1.1)
 
-Minimalistische, lokal laufende Web-App (HTML, CSS, Vanilla JavaScript) für Alltags-Challenges und Abend-Reflexionen – ohne Frameworks, ohne Backend, ohne Gamification und offline nutzbar als PWA.
+Minimalistische, lokal laufende Web-App (HTML, CSS, Vanilla JavaScript) für Alltags-Challenges und Abend-Reflexionen im Stil analoger Karteikarten – ohne Frameworks, ohne eigenes Backend, ohne Gamification und offline nutzbar als PWA.
 
 **Live-App (GitHub Pages):** https://jonas121299.github.io/ReflexionCards/
 
 ## Funktionen
 
 - **Tages-Rhythmus (Standardmodus):** Wechselt automatisch zwischen einer **Alltags-Challenge** für den Tag und einer **Abend-Reflexion** (inkl. dezentem Rückbezug auf die heute umgesetzte Challenge). Über die obere Leiste lässt sich jederzeit direkt zu **Challenges** oder **Reflexion** wechseln.
-- **Swipe-Stapel & Klick-Bedienung:** Karten werden nach rechts (**Gemacht** / **Reflektiert**) oder nach links (**Später nochmal** / **Andere Frage**) gewischt – alternativ auch per Klick auf die Aktionshinweise unter der Karte oder per Pfeiltasten (`←` / `→`). Nach jedem Zug steht für 5 Sekunden eine **Rückgängig**-Option bereit.
-  - Neue Challenge-Runden beginnen bewusst mit 4 leichten Einstiegs-Karten; übersprungene Challenges wandern in die hintere Hälfte des Stapels (und nach einer übersprungenen fordernden Karte folgt nach Möglichkeit eine leichtere).
-  - Reflexionsfragen laufen als wiederholbare Shuffle-Queue einmal komplett durch, bevor neu gemischt wird.
-- **Eigene Einschätzung & Notizen:** Vor dem Abschließen einer Challenge lässt sich optional einschätzen, wie fordernd sie war (**Leicht**, **Angemessen**, **Fordernd**). Jede Karte bietet ein ausklappbares Notizfeld (z. B. für eine kurze Wenn-Dann-Planung) mit automatischer lokaler Speicherung und Multi-Tab-Abgleich.
-- **Fortschritt-Übersicht:** Zeigt den aktuellen Stand der gemeisterten Challenges, absolvierte fordernde Aufgaben, Reflexionen sowie den filterbaren Verlauf (**Alle**, **Challenges**, **Reflexionen**, **Fordernd**, **Mit Notiz**). Der Fortschritt lässt sich bei Bedarf vollständig zurücksetzen (eigene Karten bleiben erhalten).
-- **120 bodenständige Startkarten (Quartals-Set):** 90 alltagsnahe soziale Challenges (aufgebaut auf Forschung zu Charisma/Präsenz, offenen Alltagskontakten, Beziehungsaufbau und lockerem Kennenlernen; gestuft in 30 leicht, 35 angemessen, 25 fordernd) und 30 ruhige Abend-Reflexionen in `cards.js` – sachlich formuliert, ohne Floskeln.
-- **Kartenverwaltung:** Eigene Karten anlegen, gezielt anzeigen oder mit 2-Klick-Bestätigung löschen.
-- **Design & Farbschema:** Ruhige, papiernahe Oberfläche mit Serifenschrift und WCAG-AA-Kontrasten. Folgt automatisch dem Hell-/Dunkel-Modus des Systems, respektiert reduzierte Bewegung (`prefers-reduced-motion`) und lässt sich manuell umschalten.
+- **120 bodenständige Startkarten (Quartals-Set):** **90 Alltags-Challenges** (gestuft in `30 leicht`, `35 angemessen`, `25 fordernd` – aufgebaut auf Forschung zu Charisma/Präsenz, offenen Alltagskontakten, Beziehungsaufbau und lockerem Kennenlernen) und **30 Abend-Reflexionen** in `cards.js`, sachlich formuliert ohne Floskeln.
+- **Analoge Karteikarten-Interaktion:**
+  - **Swipen (oder Klick/Pfeiltasten `←` / `→`):** Rechts = **Gemacht** / **Reflektiert** (mit dezentem Stempel-Abdruck und 5-Sekunden-**Rückgängig**), Links = **Später** (intelligente Wiedervorlage nach 3 Tagen oder 3–5 anderen Karten).
+  - **3D-Kartenrückseite für Notizen:** Ein Tipp auf **Notiz** dreht die aktuelle Karteikarte per 3D-Flip auf eine linierte Rückseite mit automatischer lokaler Speicherung; gespeicherte Notizen werden auf der Vorderseite durch einen kleinen Stempelpunkt angezeigt.
+  - **Dynamische Stapelhöhe & Einstiegsanimation:** Der Stapel fällt beim ersten Öffnen einer Sitzung physisch auf die Unterlage (`sessionStorage`-gesteuert, respektiert `prefers-reduced-motion`) und wird sichtbar dünner, je weniger Karten noch offen sind.
+  - **Sanfter Einstieg & Wenig-Energie-Modus:** Neue Runden beginnen mit 4 leichten Einstiegs-Karten; der optionale **Wenig-Energie-Modus** (unter **Verwalten → Einstellungen**) filtert den Stapel automatisch auf ausschließlich leichte Challenges.
+  - **Haptik & optionale Klänge:** Kurzes Vibrations-Feedback auf Mobilgeräten sowie abschaltbare, über die Web Audio API synthetisierte Papier- und Stempelklänge (standardmäßig aus).
+- **Analoge 90er-Stempelkarte (`Fortschritt`):** Ein 10×9-Kästchenraster statt Diagrammen oder Prozentbalken – jedes erledigte Kästchen ist antippbar und zeigt Datum, Einschätzung, Aufgabentext und Notiz. Dazu Wochen-Überblick, filterbarer Verlauf (**Alle**, **Challenges**, **Reflexionen**, **Fordernd**, **Mit Notiz**) und sicherer 2-Schritt-Reset.
+- **Kartenverwaltung (`Verwalten`):** Durchsuchen aller Karten, neue Karten anlegen, bestehende Karten direkt inline bearbeiten, gezielt anzeigen oder mit 2-Klick-Bestätigung löschen.
+- **Design & Typografie:** Matte tannengrüne Schreibunterlage mit feinem SVG-Rauschen, warmes Naturpapier (`#F4F0E8`) mit perforiertem Kopfstreifen, dezentem Karoraster und sparsamem ziegelrotem Stempel-Akzent (`#A63A2E`). Typografie in **Fraunces** + **IBM Plex Mono** (offline im Service Worker gecacht), rein typografische Navigation oben und unten, automatischer Hell-/Dunkelmodus mit manuellem Umschalter.
 
 ## Dateien
 
-- `index.html` – Hauptansicht, Swipe-Kartenstapel, Fortschritt- & Verwaltungs-Panel sowie Sync-Bestätigungsdialog
-- `styles.css` – Layout, Light-/Dark-Mode, Animationen und mobile Safe-Areas
+- `index.html` – Hauptansicht, 3D-Karteikartenstapel, Stempelkarten-Fortschritt, Verwaltungs-Panel und Sync-Dialog
+- `styles.css` – Analoges Design-System, Light-/Dark-Mode, 3D-Flip, GPU-Animationen und mobile Safe-Areas
 - `cards.js` – 120 Standardkarten für ein Quartal (90 Alltags-Challenges mit `level`, 30 Abend-Reflexionen)
-- `app.js` – Karten- & Rhythmus-Logik, Swipe-Physik, `localStorage`-Speicherung, Fortschritt, 1-Klick-Sync-Link mit Merge-Logik und Service-Worker-Registrierung
+- `app.js` – Karten- & Rhythmus-Logik, Swipe-Physik, intelligente „Später“-Logik, Web-Audio-Klänge, Stempelkarte, `localStorage`-Speicherung, GitHub Gist Cloud-Sync, 1-Klick-Sync-Link und Service-Worker-Registrierung
 - `manifest.webmanifest` – PWA-Metadaten für die Installation auf dem Homescreen
-- `sw.js` – Service Worker für Offline-Betrieb (Cache-First für versionierte Assets, Network-First mit Timeout und Cache-Fallback für HTML)
-- `icons/` – App-Icons (SVG und PNGs für Android, iOS und Desktop)
+- `sw.js` – Service Worker für Offline-Betrieb (Cache-First für versionierte Assets & Google Fonts, Network-First mit Timeout und Cache-Fallback für HTML)
+- `icons/` – App-Icons im Tannengrün-/Naturpapier-Stil (SVG und PNGs für Android, iOS und Desktop)
 
 ## Lokal starten
 
@@ -52,7 +54,7 @@ Damit dein Fortschritt und eigene Karten selbst nach einer kompletten Browser-Be
 
 1. Auf GitHub unter **Settings → Developer settings → Personal access tokens → Tokens (classic)** einen Token mit ausschließlich dem Scope **`gist`** erstellen und im Passwortmanager sichern.
 2. In der App unter **Verwalten → GitHub Cloud-Sync** den Token einfügen und auf **Verbinden & synchronisieren** klicken.
-   - Die App legt automatisch einen privaten Gist (`impulskarten-state.json`) an und sichert ab sofort jede Änderung im Hintergrund.
+   - Die App legt automatisch einen privaten Gist (`impulskarten-state.json`) an und sichert ab sofort jede Änderung im Hintergrund (Statuspunkt neben **Verwalten** in der unteren Leiste).
    - Nach einer Browser-Bereinigung oder auf einem weiteren Gerät reicht derselbe Token: Der bestehende private Gist wird automatisch gefunden und dein kompletter Stand wiederhergestellt.
 3. Zusätzlich fragt die App beim Browser `navigator.storage.persist()` an, um den lokalen Speicher vor automatischem Räumen zu schützen.
 
