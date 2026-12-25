@@ -135,6 +135,7 @@ body {
   margin: 0;
   padding: 0;
   min-height: 100%;
+  overscroll-behavior: none;
 }
 
 html {
@@ -180,7 +181,7 @@ body.has-modal-open {
 
 .stage {
   transition: transform 280ms var(--ease), opacity 280ms var(--ease);
-  will-change: transform, opacity;
+  overscroll-behavior: none;
 }
 
 body.has-modal-open .stage {
@@ -516,9 +517,8 @@ select:focus-visible {
   height: 456px;
   display: grid;
   user-select: none;
-  touch-action: pan-y;
+  touch-action: none;
   transform-origin: 50% 92%;
-  will-change: transform, opacity;
   transition: transform 320ms var(--ease), opacity 220ms var(--ease);
 }
 
@@ -529,7 +529,7 @@ select:focus-visible {
   height: 100%;
   transform-style: preserve-3d;
   transition: transform 440ms var(--ease);
-  will-change: transform;
+  will-change: transform, opacity;
 }
 
 .card.is-flipped .card-flip-inner {
@@ -538,6 +538,7 @@ select:focus-visible {
 
 .card.is-flipped {
   cursor: default;
+  touch-action: pan-y;
 }
 
 .card-face {
@@ -550,6 +551,7 @@ select:focus-visible {
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  contain: layout style;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
   transition: background-color var(--transition), border-color 160ms ease;
@@ -573,10 +575,11 @@ select:focus-visible {
 
 .card-next.is-dragging {
   transition: none;
+  will-change: transform, opacity;
 }
 
 .card-next.is-promoting {
-  transform: translateY(0) scale(1);
+  transform: translate3d(0, 0, 0) scale(1);
   opacity: 1;
 }
 
@@ -591,6 +594,7 @@ select:focus-visible {
 .card.is-dragging {
   cursor: grabbing;
   transition: none;
+  will-change: transform, opacity;
 }
 
 .card.is-tilting-right .card-face-front {
@@ -612,7 +616,8 @@ select:focus-visible {
 
 .card.is-flying {
   pointer-events: none;
-  transition: transform 250ms cubic-bezier(0.22, 0.9, 0.36, 1), opacity 220ms ease;
+  will-change: transform, opacity;
+  transition: transform 240ms cubic-bezier(0.22, 0.9, 0.36, 1), opacity 210ms ease;
 }
 
 /* Tear-off notepad top stub with dashed perforation */
@@ -691,7 +696,6 @@ select:focus-visible {
   opacity: 0;
   transform: translate3d(0, 0, 0) rotate(-9deg) scale(1.14);
   transition: opacity 110ms ease-out, transform 140ms var(--ease);
-  will-change: transform, opacity;
 }
 
 .card-stamp.is-stamped {
@@ -1032,6 +1036,46 @@ select:focus-visible {
 
 .swipe-cue-btn:hover {
   color: var(--desk-text);
+}
+
+.swipe-cue-btn.is-locked,
+.swipe-cue-btn:disabled {
+  color: var(--desk-muted);
+  opacity: 0.56;
+  cursor: default;
+}
+
+.swipe-cue-btn.is-locked:hover,
+.swipe-cue-btn:disabled:hover {
+  color: var(--desk-muted);
+}
+
+.swipe-cue-btn.is-locked .cue-arrow {
+  display: none;
+}
+
+.daily-done-area {
+  display: flex;
+  justify-content: center;
+  margin-top: 0.85rem;
+}
+
+.daily-override-btn {
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid transparent;
+  padding: 0.25rem 0.15rem;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--desk-muted);
+  transition: color var(--transition), border-color var(--transition);
+}
+
+.daily-override-btn:hover {
+  color: var(--desk-secondary);
+  border-bottom-color: var(--desk-muted);
 }
 
 .swipe-cue-right {
@@ -1430,6 +1474,7 @@ select:focus-visible {
   z-index: var(--z-panel);
   display: flex;
   flex-direction: column;
+  contain: layout style;
   box-shadow: var(--shadow-panel);
   animation: panelSlideIn 260ms var(--ease) both;
 }
@@ -1718,6 +1763,7 @@ select:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+  contain: layout style;
 }
 
 .card-item-meta {
