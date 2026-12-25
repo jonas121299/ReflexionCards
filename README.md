@@ -2,8 +2,6 @@
 
 Minimalistische, lokal laufende Web-App (HTML, CSS, Vanilla JavaScript) für tägliche Alltags-Challenges und ruhige Abend-Reflexionen im Stil analoger Karteikarten – ohne Frameworks, ohne eigenes Backend, ohne Gamification und offline nutzbar als PWA.
 
-**Live-App (GitHub Pages):** https://jonas121299.github.io/ReflexionCards/
-
 ---
 
 ## Projektbeschreibung & Zweck
