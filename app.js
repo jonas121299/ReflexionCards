@@ -922,6 +922,7 @@
 
     cardLiveStatus: document.getElementById("card-live-status"),
     lowEnergyIndicator: document.getElementById("low-energy-indicator"),
+    cardStackInner: document.querySelector(".card-stack-inner"),
     cardStackLips: [
       document.getElementById("card-stack-lip-1"),
       document.getElementById("card-stack-lip-2"),
@@ -1551,24 +1552,16 @@
 
     if (!preview) {
       dom.cardNext.hidden = true;
-      updateStackThickness(0);
       return;
     }
 
     dom.cardNext.hidden = false;
     if (preview.type === "complete") {
-      updateStackThickness(0);
       dom.cardNextCategory.textContent = preview.categoryLabel;
       dom.cardNextStepHint.textContent = "";
       dom.cardNextText.textContent = preview.text;
       dom.cardNextText.classList.add("card-empty");
     } else {
-      const current = getActiveCard();
-      const remainingCount =
-        current && current.category === "reflection"
-          ? getCardsByCategory("reflection").length
-          : getEffectiveChallengeQueue().length;
-      updateStackThickness(remainingCount);
       dom.cardNextCategory.textContent = preview.categoryLabel;
       dom.cardNextStepHint.textContent = preview.stepHint;
       dom.cardNextText.textContent = preview.card.text;
@@ -1582,29 +1575,30 @@
     if (dom.appRoot) {
       dom.appRoot.classList.remove("is-intro-animating", "is-intro-reduced");
     }
+    if (dom.cardStackInner) {
+      dom.cardStackInner.classList.remove("is-deck-settling");
+    }
+  }
+
+  function playDeckSettleAnimation() {
+    if (!dom.cardStackInner || prefersReducedMotion()) return;
+    window.clearTimeout(timers.introCleanup);
+    dom.cardStackInner.classList.remove("is-deck-settling");
+    void dom.cardStackInner.offsetWidth;
+    dom.cardStackInner.classList.add("is-deck-settling");
+    timers.introCleanup = window.setTimeout(clearIntroAnimation, 390);
   }
 
   function playIntroAnimationOnce() {
     if (!dom.appRoot) return;
-    let alreadyPlayed = false;
-    try {
-      alreadyPlayed = sessionStorage.getItem(CONFIG.INTRO_SESSION_KEY) === "1";
-      if (!alreadyPlayed) {
-        sessionStorage.setItem(CONFIG.INTRO_SESSION_KEY, "1");
-      }
-    } catch {
-      alreadyPlayed = false;
-    }
-    if (alreadyPlayed) return;
-
     if (prefersReducedMotion()) {
       dom.appRoot.classList.add("is-intro-reduced");
-      timers.introCleanup = window.setTimeout(clearIntroAnimation, 260);
+      timers.introCleanup = window.setTimeout(clearIntroAnimation, 240);
       return;
     }
 
     dom.appRoot.classList.add("is-intro-animating");
-    timers.introCleanup = window.setTimeout(clearIntroAnimation, 960);
+    timers.introCleanup = window.setTimeout(clearIntroAnimation, 440);
   }
 
   function triggerCardEnterAnimation(mode) {
@@ -1628,16 +1622,22 @@
       "is-tilting-left",
       "is-tilting-right"
     );
-    dom.cardNext.style.transform = "";
-    dom.cardNext.style.opacity = "";
-    dom.cardNext.classList.remove("is-dragging", "is-promoting");
     if (dom.cardStamp) {
       dom.cardStamp.classList.remove("is-stamped");
     }
     if (instant) {
+      // Force cardDisplay back into place on top BEFORE resetting cardNext underneath (zero flicker)
       void dom.cardDisplay.offsetWidth;
+      dom.cardNext.style.transform = "";
+      dom.cardNext.style.opacity = "";
+      dom.cardNext.classList.remove("is-dragging", "is-promoting");
+      void dom.cardNext.offsetWidth;
       dom.cardDisplay.classList.remove("no-transition");
       dom.cardNext.classList.remove("no-transition");
+    } else {
+      dom.cardNext.style.transform = "";
+      dom.cardNext.style.opacity = "";
+      dom.cardNext.classList.remove("is-dragging", "is-promoting");
     }
     dom.swipeBadgeLeft.style.opacity = "0";
     dom.swipeBadgeLeft.style.transform = "scale(0.92)";
@@ -1662,6 +1662,7 @@
         document.body.dataset.cardKind = "challenge";
         setNoteExpanded(false, false);
         dom.cardDisplay.classList.remove("is-swipeable");
+        updateStackThickness(0);
         renderNextCard("right", true);
         if (dom.cardFooterRow) dom.cardFooterRow.hidden = true;
         dom.interactionArea.hidden = true;
@@ -1755,6 +1756,11 @@
       dom.cardNoteInput.value = draft.note || "";
       dom.noteFeedback.textContent = "";
       setNoteExpanded(false, false);
+      const stableDeckSize =
+        activeMode === "reflection"
+          ? getCardsByCategory("reflection").length
+          : getEffectiveChallengeQueue().length;
+      updateStackThickness(stableDeckSize);
       renderNextCard("right", true);
 
       if (dom.cardLiveStatus) {
@@ -1858,7 +1864,7 @@
         const sign = direction === "right" ? 1 : -1;
 
         dom.cardDisplay.classList.add("is-flying");
-        dom.cardDisplay.style.transform = `translateX(${Math.round(sign * flyDistance)}px) translateY(28px) rotate(${sign * 22}deg)`;
+        dom.cardDisplay.style.transform = `translate3d(${Math.round(sign * flyDistance)}px, 24px, 0) rotate(${sign * 20}deg)`;
         dom.cardDisplay.style.opacity = "0";
 
         dom.cardNext.style.transform = "";
@@ -1985,12 +1991,12 @@
 
       const rotation = Math.max(-20, Math.min(20, dx * 0.11));
       const arcY = Math.min(16, Math.abs(dx) * 0.055);
-      dom.cardDisplay.style.transform = `translateX(${dx}px) translateY(${arcY.toFixed(1)}px) rotate(${rotation.toFixed(2)}deg)`;
+      dom.cardDisplay.style.transform = `translate3d(${dx}px, ${arcY.toFixed(1)}px, 0) rotate(${rotation.toFixed(2)}deg)`;
 
-      const nextY = 5 * (1 - ratio);
-      const nextScale = 0.982 + ratio * 0.018;
-      const nextOpacity = 0.94 + ratio * 0.06;
-      dom.cardNext.style.transform = `translateY(${nextY.toFixed(2)}px) scale(${nextScale.toFixed(4)})`;
+      const nextY = 3 * (1 - ratio);
+      const nextScale = 0.99 + ratio * 0.01;
+      const nextOpacity = 0.96 + ratio * 0.04;
+      dom.cardNext.style.transform = `translate3d(0, ${nextY.toFixed(2)}px, 0) scale(${nextScale.toFixed(4)})`;
       dom.cardNext.style.opacity = nextOpacity.toFixed(3);
 
       if (dx > 16) {
@@ -2468,13 +2474,17 @@
 
   function setActiveMode(mode, shouldRender) {
     if (isAnimatingSwipe) return;
+    const modeChanged = activeMode !== mode;
     activeMode = mode;
     dom.filterButtons.forEach((btn) => {
       const isActive = btn.dataset.filter === mode;
       btn.classList.toggle("is-active", isActive);
       btn.setAttribute("aria-pressed", String(isActive));
     });
-    if (shouldRender) renderMainCard(true);
+    if (shouldRender) {
+      renderMainCard(false);
+      if (modeChanged) playDeckSettleAnimation();
+    }
   }
 
   function exportStateAsJson() {

@@ -9,12 +9,12 @@
   <meta name="apple-mobile-web-app-title" content="Impulskarten">
   <title>Impulskarten</title>
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg?v=28">
-  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=28">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg?v=32">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=32">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,SOFT,wght@0,9..144,50..100,400..600;1,9..144,50..100,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="styles.css?v=28">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,SOFT,wght@9..144,75,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="styles.css?v=32">
 </head>
 <body>
   <div class="app">
@@ -116,17 +116,6 @@
         </div>
 
         <div id="interaction-area" class="interaction-area">
-          <!-- Dezenter Swipe-Hinweis & 5s-Rückgängig-Zeile -->
-          <div id="undo-bar" class="undo-bar" role="status" hidden>
-            <span id="undo-text" class="undo-text"></span>
-            <button type="button" id="undo-btn" class="undo-btn">Rückgängig</button>
-          </div>
-
-          <div id="app-notice" class="undo-bar" role="status" hidden>
-            <span id="app-notice-text" class="undo-text"></span>
-            <button type="button" id="app-notice-action" class="undo-btn" hidden></button>
-          </div>
-
           <div id="swipe-cue" class="swipe-cue">
             <button type="button" id="swipe-cue-left-btn" class="swipe-cue-btn">
               <svg class="cue-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -143,6 +132,17 @@
                 <path d="m12 5 7 7-7 7"/>
               </svg>
             </button>
+          </div>
+
+          <!-- 5s-Rückgängig- & Hinweis-Zeile sauber unterhalb der Karte -->
+          <div id="undo-bar" class="undo-bar" role="status" hidden>
+            <span id="undo-text" class="undo-text"></span>
+            <button type="button" id="undo-btn" class="undo-btn">Rückgängig</button>
+          </div>
+
+          <div id="app-notice" class="undo-bar" role="status" hidden>
+            <span id="app-notice-text" class="undo-text"></span>
+            <button type="button" id="app-notice-action" class="undo-btn" hidden></button>
           </div>
         </div>
 
@@ -403,7 +403,7 @@
     </div>
   </div>
 
-  <script src="cards.js?v=28"></script>
-  <script src="app.js?v=28"></script>
+  <script src="cards.js?v=32"></script>
+  <script src="app.js?v=32"></script>
 </body>
 </html>
