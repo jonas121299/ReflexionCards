@@ -384,7 +384,30 @@
       if (IK.swipe && typeof IK.swipe.resetSwipeVisuals === "function") {
         IK.swipe.resetSwipeVisuals(true);
       }
-      if (dom.cardNext) dom.cardNext.style.visibility = "";
+      if (dom.cardDisplay) {
+        dom.cardDisplay.style.transform = "";
+        dom.cardDisplay.style.opacity = "";
+        dom.cardDisplay.style.transition = "";
+        dom.cardDisplay.style.visibility = "";
+        dom.cardDisplay.style.pointerEvents = "";
+        dom.cardDisplay.classList.remove(
+          "is-dragging",
+          "is-flying",
+          "is-tilting-left",
+          "is-tilting-right",
+          "is-transitioning",
+          "no-transition",
+          "is-undo-entering"
+        );
+      }
+      if (dom.cardNext) {
+        dom.cardNext.style.transform = "";
+        dom.cardNext.style.opacity = "";
+        dom.cardNext.style.transition = "";
+        dom.cardNext.style.visibility = "";
+        dom.cardNext.style.pointerEvents = "";
+        dom.cardNext.classList.remove("is-dragging", "is-promoting", "no-transition");
+      }
       if (dom.lowEnergyIndicator) {
         dom.lowEnergyIndicator.hidden = !prefs.lowEnergyMode;
       }
@@ -597,8 +620,9 @@
 
       for (let i = 0; i < slotCount; i += 1) {
         const entry = completedEntries[i];
+        const isMonthEnd = slotCount >= 120 && (i === 29 || i === 59 || i === 89);
         if (entry) {
-          const cell = createEl("button", "stamp-cell is-done");
+          const cell = createEl("button", isMonthEnd ? "stamp-cell is-done is-month-end" : "stamp-cell is-done");
           cell.type = "button";
           cell.setAttribute("role", "listitem");
           cell.setAttribute(
@@ -630,7 +654,7 @@
           });
           gridFrag.appendChild(cell);
         } else {
-          const emptyCell = createEl("span", "stamp-cell");
+          const emptyCell = createEl("span", isMonthEnd ? "stamp-cell is-month-end" : "stamp-cell");
           emptyCell.setAttribute("role", "listitem");
           emptyCell.setAttribute("aria-label", `Offener Platz ${i + 1}`);
           gridFrag.appendChild(emptyCell);

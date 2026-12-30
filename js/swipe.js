@@ -8,21 +8,16 @@
 
   const NS = (window.Impulskarten = window.Impulskarten || {});
 
-  const AXIS_LOCK_PX = 6;
-  const DIAGONAL_RATIO = 0.75; // forgiving for natural diagonal thumb swipes
-  const VERTICAL_ABORT_PX = 10;
-  const VELOCITY_WINDOW_MS = 100;
-  const FLICK_MIN_DISTANCE = 28;
-  const FLICK_MIN_VELOCITY = 0.32; // px / ms
-  const FLICK_MAX_AGE_MS = 120;
-  const STAMP_HOLD_MS = 165;
-  const FLY_OUT_MS = 240;
-  const DEFAULT_CARD_WIDTH = 340;
+  function readConfigNumber(key, fallback) {
+    const cfg = NS.CONFIG;
+    return cfg && Number.isFinite(cfg[key]) ? cfg[key] : fallback;
+  }
 
   let dom = null;
   let callbacks = {};
   let initialized = false;
   let isAnimatingSwipe = false;
+  let windowListenersAttached = false;
 
   const timers = {
     stampHold: null,
@@ -39,8 +34,8 @@
   let startTime = 0;
   let latestDx = 0;
   let currentX = 0;
-  let cachedCardWidth = DEFAULT_CARD_WIDTH;
-  let activeThreshold = 68;
+  let cachedCardWidth = readConfigNumber("DEFAULT_CARD_WIDTH", 340);
+  let activeThreshold = computeAdaptiveThreshold(cachedCardWidth);
   let crossedThreshold = false;
   let lastPreviewDirection = null;
   let lastTiltState = 0; // -1 left, 0 neutral, 1 right
@@ -116,8 +111,28 @@
   }
 
   function computeAdaptiveThreshold(width) {
-    const safeWidth = width > 0 ? width : DEFAULT_CARD_WIDTH;
-    return Math.min(76, Math.max(54, safeWidth * 0.22));
+    const defaultCardWidth = readConfigNumber("DEFAULT_CARD_WIDTH", 340);
+    const minThreshold = readConfigNumber("SWIPE_THRESHOLD_MIN", 54);
+    const maxThreshold = readConfigNumber("SWIPE_THRESHOLD_MAX", 76);
+    const ratio = readConfigNumber("SWIPE_THRESHOLD_RATIO", 0.22);
+    const safeWidth = width > 0 ? width : defaultCardWidth;
+    return Math.min(maxThreshold, Math.max(minThreshold, safeWidth * ratio));
+  }
+
+  function attachWindowListeners() {
+    if (windowListenersAttached) return;
+    windowListenersAttached = true;
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointercancel", handlePointerCancel);
+  }
+
+  function detachWindowListeners() {
+    if (!windowListenersAttached) return;
+    windowListenersAttached = false;
+    window.removeEventListener("pointermove", handlePointerMove);
+    window.removeEventListener("pointerup", handlePointerUp);
+    window.removeEventListener("pointercancel", handlePointerCancel);
   }
 
   function cancelDragRaf() {
@@ -142,6 +157,7 @@
   function resetDragTracking() {
     cancelDragRaf();
     releaseCaptureIfHeld();
+    detachWindowListeners();
     dragging = false;
     pointerId = null;
     axisLocked = null;
@@ -154,8 +170,9 @@
   }
 
   function pushVelocitySample(x, t) {
+    const velocityWindowMs = readConfigNumber("VELOCITY_WINDOW_MS", 100);
     velocitySamples.push({ x, t });
-    const cutoff = t - VELOCITY_WINDOW_MS;
+    const cutoff = t - velocityWindowMs;
     while (velocitySamples.length > 2 && velocitySamples[0].t < cutoff) {
       velocitySamples.shift();
     }
@@ -166,11 +183,12 @@
       return { velocity: 0, sampleAge: Infinity };
     }
 
+    const velocityWindowMs = readConfigNumber("VELOCITY_WINDOW_MS", 100);
     const newest = velocitySamples[velocitySamples.length - 1];
     const sampleAge = now - newest.t;
 
-    // Pick the oldest sample still inside the 100ms rolling window
-    const cutoff = now - VELOCITY_WINDOW_MS;
+    // Pick the oldest sample still inside the rolling window
+    const cutoff = now - velocityWindowMs;
     let oldest = velocitySamples[0];
     for (let i = 0; i < velocitySamples.length; i += 1) {
       if (velocitySamples[i].t >= cutoff) {
@@ -352,10 +370,11 @@
           inactiveBadge.style.opacity = "0";
         }
 
+        const flyOutMs = readConfigNumber("FLY_OUT_MS", 240);
         timers.swipeComplete = window.setTimeout(() => {
           timers.swipeComplete = null;
           finalizeSwipe();
-        }, FLY_OUT_MS);
+        }, flyOutMs);
       });
     };
 
@@ -364,11 +383,12 @@
       els.cardStamp.textContent =
         activeCard.category === "challenge" ? "Gemacht" : "Reflektiert";
       els.cardStamp.classList.add("is-stamped");
+      const stampHoldMs = readConfigNumber("STAMP_HOLD_MS", 165);
       timers.stampHold = window.setTimeout(() => {
         timers.stampHold = null;
         playPaperSlide();
         startFlyOut();
-      }, STAMP_HOLD_MS);
+      }, stampHoldMs);
     } else {
       playPaperSlide();
       startFlyOut();
@@ -482,9 +502,15 @@
     const els = resolveDom();
     if (!els.cardDisplay) return;
 
+    if (dragging) {
+      resetDragTracking();
+      resetSwipeVisuals(true);
+    }
+
     // Cache cardWidth once on pointerdown -> ZERO layout reads in pointermove
+    const defaultCardWidth = readConfigNumber("DEFAULT_CARD_WIDTH", 340);
     const measuredWidth = els.cardDisplay.offsetWidth;
-    cachedCardWidth = measuredWidth > 0 ? measuredWidth : DEFAULT_CARD_WIDTH;
+    cachedCardWidth = measuredWidth > 0 ? measuredWidth : defaultCardWidth;
     activeThreshold = computeAdaptiveThreshold(cachedCardWidth);
 
     startX = event.clientX;
@@ -504,6 +530,13 @@
     velocitySamples.push({ x: startX, t: startTime });
 
     els.cardDisplay.classList.remove("is-undo-entering");
+    attachWindowListeners();
+  }
+
+  function handleTouchMove(event) {
+    if (dragging && axisLocked === "x" && !isCardFlipped() && event.cancelable) {
+      event.preventDefault();
+    }
   }
 
   function handlePointerMove(event) {
@@ -516,7 +549,12 @@
     const absDy = Math.abs(dy);
 
     if (!axisLocked) {
-      if (absDx >= AXIS_LOCK_PX && absDx >= absDy * DIAGONAL_RATIO) {
+      const axisLockPx = readConfigNumber("AXIS_LOCK_PX", 5);
+      const diagonalRatio = readConfigNumber("DIAGONAL_RATIO", 0.6);
+      const verticalAbortPx = readConfigNumber("VERTICAL_ABORT_PX", 28);
+      const verticalAbortRatio = readConfigNumber("VERTICAL_ABORT_RATIO", 2.2);
+
+      if (absDx >= axisLockPx && absDx >= absDy * diagonalRatio) {
         axisLocked = "x";
         const els = resolveDom();
         if (els.cardDisplay) {
@@ -531,10 +569,8 @@
         if (els.cardNext) {
           els.cardNext.classList.add("is-dragging");
         }
-      } else if (absDy >= VERTICAL_ABORT_PX && absDy > absDx * 1.35) {
-        axisLocked = "y";
-        dragging = false;
-        pointerId = null;
+      } else if (absDy >= verticalAbortPx && absDy > absDx * verticalAbortRatio) {
+        resetDragTracking();
         return;
       } else {
         return;
@@ -550,13 +586,7 @@
     }
   }
 
-  function handlePointerCancel(event) {
-    if (!dragging || event.pointerId !== pointerId) return;
-    resetDragTracking();
-    resetSwipeVisuals(false);
-  }
-
-  function handlePointerUp(event) {
+  function finishActiveGesture(event) {
     if (!dragging || event.pointerId !== pointerId) return;
 
     const wasHorizontal = axisLocked === "x";
@@ -566,17 +596,24 @@
 
     resetDragTracking();
 
-    if (!wasHorizontal) return;
+    if (!wasHorizontal) {
+      resetSwipeVisuals(false);
+      return;
+    }
 
-    const isRecentMove = sampleAge < FLICK_MAX_AGE_MS;
+    const flickMaxAgeMs = readConfigNumber("FLICK_MAX_AGE_MS", 120);
+    const flickMinDistance = readConfigNumber("FLICK_MIN_DISTANCE", 28);
+    const flickMinVelocity = readConfigNumber("FLICK_MIN_VELOCITY", 0.32);
+
+    const isRecentMove = sampleAge < flickMaxAgeMs;
     const isFlickRight =
       isRecentMove &&
-      finalDx >= FLICK_MIN_DISTANCE &&
-      velocity >= FLICK_MIN_VELOCITY;
+      finalDx >= flickMinDistance &&
+      velocity >= flickMinVelocity;
     const isFlickLeft =
       isRecentMove &&
-      finalDx <= -FLICK_MIN_DISTANCE &&
-      velocity <= -FLICK_MIN_VELOCITY;
+      finalDx <= -flickMinDistance &&
+      velocity <= -flickMinVelocity;
 
     if (finalDx >= activeThreshold || isFlickRight) {
       animateCardAction("right");
@@ -587,6 +624,14 @@
     }
   }
 
+  function handlePointerCancel(event) {
+    finishActiveGesture(event);
+  }
+
+  function handlePointerUp(event) {
+    finishActiveGesture(event);
+  }
+
   function init(cbs) {
     callbacks = cbs || {};
     const els = resolveDom();
@@ -594,9 +639,7 @@
 
     initialized = true;
     els.cardDisplay.addEventListener("pointerdown", handlePointerDown);
-    els.cardDisplay.addEventListener("pointermove", handlePointerMove);
-    els.cardDisplay.addEventListener("pointerup", handlePointerUp);
-    els.cardDisplay.addEventListener("pointercancel", handlePointerCancel);
+    els.cardDisplay.addEventListener("touchmove", handleTouchMove, { passive: false });
   }
 
   NS.swipe = {

@@ -23,10 +23,13 @@
 
   function normalizeDailyRhythm(raw) {
     const todayKey = getLocalDateKey(new Date());
-    if (!raw || typeof raw !== "object" || typeof raw.dateKey !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(raw.dateKey)) {
-      return createEmptyDailyRhythm(todayKey);
-    }
-    if (raw.dateKey !== todayKey) {
+    if (
+      !raw ||
+      typeof raw !== "object" ||
+      typeof raw.dateKey !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(raw.dateKey) ||
+      raw.dateKey !== todayKey
+    ) {
       return createEmptyDailyRhythm(todayKey);
     }
     return {
@@ -39,6 +42,26 @@
       reflectionDone: Boolean(raw.reflectionDone),
       overrideActive: Boolean(raw.overrideActive)
     };
+  }
+
+  function sanitizeDeferredChallenges(deferredObj, validOpenChallengeSet, completedChallenges) {
+    const sanitized = {};
+    if (!deferredObj || typeof deferredObj !== "object") return sanitized;
+    const completed = completedChallenges || {};
+    Object.keys(deferredObj).forEach((cardId) => {
+      if (!validOpenChallengeSet.has(cardId) || completed[cardId]) return;
+      const item = deferredObj[cardId];
+      if (!item || typeof item !== "object") return;
+      const dueAt = typeof item.dueAt === "string" ? item.dueAt : new Date().toISOString();
+      const deferredAt =
+        typeof item.deferredAt === "string" ? item.deferredAt : new Date().toISOString();
+      const cardsRemaining =
+        typeof item.cardsRemaining === "number" && Number.isFinite(item.cardsRemaining)
+          ? Math.max(0, Math.round(item.cardsRemaining))
+          : CONFIG.DEFER_MIN_CARDS;
+      sanitized[cardId] = { deferredAt, dueAt, cardsRemaining };
+    });
+    return sanitized;
   }
 
   // =========================================================================
@@ -330,23 +353,22 @@
       reflectionBag.splice(0, reflectionBag.length, ...freshBag);
     }
 
-    const deferredChallenges = {};
-    if (raw.deferredChallenges && typeof raw.deferredChallenges === "object") {
-      Object.keys(raw.deferredChallenges).forEach((cardId) => {
-        if (!challengeSet.has(cardId) || completedChallenges[cardId]) return;
-        const item = raw.deferredChallenges[cardId];
-        if (!item || typeof item !== "object") return;
-        const dueAt = typeof item.dueAt === "string" ? item.dueAt : new Date().toISOString();
-        const deferredAt =
-          typeof item.deferredAt === "string" ? item.deferredAt : new Date().toISOString();
-        const cardsRemaining =
-          typeof item.cardsRemaining === "number" && Number.isFinite(item.cardsRemaining)
-            ? Math.max(0, Math.round(item.cardsRemaining))
-            : CONFIG.DEFER_MIN_CARDS;
-        deferredChallenges[cardId] = { deferredAt, dueAt, cardsRemaining };
-      });
-    }
+    const queueSet = new Set(challengeQueue);
+    const validOpenChallengeSet = new Set(
+      challengeCards.map((c) => c.id).filter((id) => challengeSet.has(id) && queueSet.has(id))
+    );
+    const deferredChallenges = sanitizeDeferredChallenges(
+      raw.deferredChallenges,
+      validOpenChallengeSet,
+      completedChallenges
+    );
 
+    const todayKey = getLocalDateKey(new Date());
+    const hasMatchingTodayRhythm = Boolean(
+      raw.dailyRhythm &&
+        typeof raw.dailyRhythm === "object" &&
+        raw.dailyRhythm.dateKey === todayKey
+    );
     const dailyRhythm = normalizeDailyRhythm(raw.dailyRhythm);
 
     return {
@@ -356,7 +378,8 @@
       completedChallenges,
       deferredChallenges,
       dailyRhythm,
-      rhythmStep: raw.rhythmStep === "reflection" ? "reflection" : "challenge",
+      rhythmStep:
+        hasMatchingTodayRhythm && raw.rhythmStep === "reflection" ? "reflection" : "challenge",
       currentReflectionId,
       reflectionBag,
       drafts,
@@ -509,6 +532,36 @@
       currentState.reflectionBag = freshBag;
     }
 
+    const queueSet = new Set(
+      Array.isArray(currentState.challengeQueue) ? currentState.challengeQueue : []
+    );
+    const completed = currentState.completedChallenges || {};
+    const deleted = currentState.deleted || {};
+    const validOpenChallengeSet = new Set();
+    currentState.cards.forEach((card) => {
+      if (
+        card.category === "challenge" &&
+        queueSet.has(card.id) &&
+        !completed[card.id] &&
+        !deleted[card.id]
+      ) {
+        validOpenChallengeSet.add(card.id);
+      }
+    });
+    const rawDeferred =
+      currentState.deferredChallenges && typeof currentState.deferredChallenges === "object"
+        ? currentState.deferredChallenges
+        : null;
+    const sanitizedDeferred = sanitizeDeferredChallenges(
+      rawDeferred,
+      validOpenChallengeSet,
+      completed
+    );
+    if (rawDeferred && Object.keys(rawDeferred).length !== Object.keys(sanitizedDeferred).length) {
+      changed = true;
+    }
+    currentState.deferredChallenges = sanitizedDeferred;
+
     return changed;
   }
 
@@ -613,14 +666,23 @@
       }
     });
 
-    const mergedDeferred = { ...(localState.deferredChallenges || {}) };
-    Object.entries(incomingState.deferredChallenges || {}).forEach(([cardId, inc]) => {
-      if (!survivingIds.has(cardId) || mergedCompleted[cardId]) return;
-      const loc = mergedDeferred[cardId];
-      if (!loc || toTimestamp(inc.deferredAt) > toTimestamp(loc.deferredAt)) {
-        mergedDeferred[cardId] = inc;
-      }
-    });
+    const survivingChallengeIds = new Set(
+      mergedCards.filter((c) => c.category === "challenge").map((c) => c.id)
+    );
+    const mergedDeferred = {};
+    const mergeDeferredFrom = (sourceDeferred) => {
+      if (!sourceDeferred || typeof sourceDeferred !== "object") return;
+      Object.entries(sourceDeferred).forEach(([cardId, entry]) => {
+        if (!survivingChallengeIds.has(cardId) || mergedCompleted[cardId]) return;
+        if (!entry || typeof entry !== "object") return;
+        const existing = mergedDeferred[cardId];
+        if (!existing || toTimestamp(entry.deferredAt) > toTimestamp(existing.deferredAt)) {
+          mergedDeferred[cardId] = entry;
+        }
+      });
+    };
+    mergeDeferredFrom(localState.deferredChallenges);
+    mergeDeferredFrom(incomingState.deferredChallenges);
 
     const locDaily = normalizeDailyRhythm(localState.dailyRhythm);
     const incDaily = normalizeDailyRhythm(incomingState.dailyRhythm);
@@ -637,6 +699,13 @@
           ? locDaily
           : incDaily;
 
+    const mergedRhythmStep =
+      localState.dailyRhythm && localState.dailyRhythm.dateKey === mergedDaily.dateKey
+        ? localState.rhythmStep
+        : incomingState.dailyRhythm && incomingState.dailyRhythm.dateKey === mergedDaily.dateKey
+          ? incomingState.rhythmStep
+          : "challenge";
+
     const merged = normalizeState({
       version: 3,
       cards: mergedCards,
@@ -644,7 +713,7 @@
       completedChallenges: mergedCompleted,
       deferredChallenges: mergedDeferred,
       dailyRhythm: mergedDaily,
-      rhythmStep: localState.rhythmStep,
+      rhythmStep: mergedRhythmStep,
       currentReflectionId: localState.currentReflectionId,
       reflectionBag: localState.reflectionBag,
       drafts: mergedDrafts,
@@ -907,10 +976,27 @@
 
   function ensureTodayRhythm() {
     const todayKey = getLocalDateKey(new Date());
-    if (!state.dailyRhythm || state.dailyRhythm.dateKey !== todayKey) {
+    const daily = state.dailyRhythm;
+    if (
+      !daily ||
+      typeof daily !== "object" ||
+      typeof daily.dateKey !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(daily.dateKey) ||
+      daily.dateKey !== todayKey
+    ) {
       state.dailyRhythm = createEmptyDailyRhythm(todayKey);
       state.rhythmStep = "challenge";
       return true;
+    }
+    daily.skipsUsed =
+      typeof daily.skipsUsed === "number" && Number.isFinite(daily.skipsUsed)
+        ? Math.max(0, Math.round(daily.skipsUsed))
+        : 0;
+    daily.challengeDone = Boolean(daily.challengeDone);
+    daily.reflectionDone = Boolean(daily.reflectionDone);
+    daily.overrideActive = Boolean(daily.overrideActive);
+    if (state.rhythmStep !== "challenge" && state.rhythmStep !== "reflection") {
+      state.rhythmStep = "challenge";
     }
     return false;
   }

@@ -1,4 +1,4 @@
-# Impulskarten (Version 1.3)
+# Impulskarten (Version 1.4)
 
 Minimalistische, lokal laufende Web-App (HTML, CSS, Vanilla JavaScript) für tägliche Alltags-Challenges und ruhige Abend-Reflexionen im Stil analoger Karteikarten – ohne Frameworks, ohne eigenes Backend, ohne Gamification und offline nutzbar als PWA.
 
