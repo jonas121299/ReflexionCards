@@ -562,7 +562,6 @@ select:focus-visible {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  contain: layout style;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
   transition: background-color var(--transition), border-color 160ms ease;
@@ -577,6 +576,14 @@ select:focus-visible {
 
 .card-face-back {
   transform: rotateY(180deg);
+}
+
+.card:not(.is-flipped) .card-face-back {
+  pointer-events: none;
+}
+
+.card.is-flipped .card-face-front {
+  pointer-events: none;
 }
 
 .card-next {
